@@ -13,7 +13,7 @@ OUTPUT="/var/www/cineluuk-mcm/uploads/processed"
 LOCK="/tmp/cineluuk-mcm-processing.lock"
 ENV_FILE="/home/ubuntu/.mcm-ftp.env"
 
-mkdir -p "$OUTPUT" /var/www/cineluuk-mcm/uploads/clubs
+mkdir -p "$OUTPUT"
 
 if [ -f "$LOCK" ]; then
     echo "Prozess läuft bereits. Abbruch."
@@ -29,21 +29,19 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 file=""
-slug=""
 while IFS= read -r candidate; do
     file="$candidate"
     break
-done < <(find /var/www/cineluuk-mcm/uploads/clubs -mindepth 2 -maxdepth 2 \( -iname "*.ARW" -o -iname "*.arw" \) -type f -mmin +1 2>/dev/null | sort)
+done < <(find "$INPUT" -maxdepth 1 \( -iname "*.ARW" -o -iname "*.arw" \) -type f -mmin +1 | sort)
 
 if [ -z "$file" ]; then
     echo "Keine fertige RAW-Datei gefunden."
     exit 0
 fi
 
-slug=$(basename "$(dirname "$file")")
 filename=$(basename "$file")
 name="${filename%.*}"
-out="$OUTPUT/${slug}__${name}.jpg"
+out="$OUTPUT/$name.jpg"
 
 if [ -f "$out" ]; then
     echo "Bereits verarbeitet: $filename"

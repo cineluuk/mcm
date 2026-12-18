@@ -4,13 +4,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/ui.php';
 require_once __DIR__ . '/clubs.php';
-require_once __DIR__ . '/photographer.php';
 
 $user = require_login();
 $error = '';
 $clubError = '';
 $accountError = '';
-$saved = (string) ($_GET['saved'] ?? '');
+$saved = isset($_GET['saved']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
@@ -45,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'hash' => password_hash($password, PASSWORD_DEFAULT),
                 'id' => $user['id'],
             ]);
-            header('Location: /profile.php?saved=password', true, 302);
+            header('Location: /profile.php?saved=1', true, 302);
             exit;
         }
     } elseif ($action === 'club' && (string) $user['role'] === 'admin') {
@@ -78,41 +77,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $clubError = $logoError;
                 $user['club'] = $club;
             } else {
-                header('Location: /profile.php?saved=club', true, 302);
+                header('Location: /profile.php', true, 302);
                 exit;
             }
         }
     }
 }
 
+$clubLogo = club_logo_url((string) $user['club']) ?? swiss_team_logo((string) $user['club']);
 $lang = current_lang();
 
-page_start('Profil', false);
+page_start('Profil');
 ?>
-<?php render_brand_head($user); ?>
+<div class="brand-lockup profile-logos">
+    <img class="logo" src="/assets/mcm-logo.png" alt="Matchday Content Manager">
+    <span class="brand-rule" aria-hidden="true"></span>
+    <span class="club-mark">
+        <?php if ($clubLogo !== null): ?>
+            <img src="<?= h($clubLogo) ?>" alt="<?= h((string) $user['club']) ?>">
+        <?php else: ?>
+            <span><?= h(club_initials((string) $user['club'])) ?></span>
+        <?php endif; ?>
+    </span>
+</div>
 
 <div class="profile-layout">
 <div class="profile-col">
-<h2>Verbindungsadresse für Fotografen</h2>
-<div class="ftp-card">
-    <dl>
-        <?php foreach (photographer_access($user) as $label => $value): ?>
-            <dt><?= h($label) ?></dt>
-            <dd><?= h($value) ?></dd>
-        <?php endforeach; ?>
-    </dl>
-    <button class="btn" id="share-photographer" type="button">Angaben teilen</button>
-</div>
-
-<h2>Sprache</h2>
-<select class="lang-select" id="lang" name="lang" aria-label="Sprache" onchange="location.href='?lang=' + this.value">
-    <?php foreach (['en' => 'EN', 'de' => 'DE', 'fr' => 'FR', 'it' => 'IT'] as $code => $label): ?>
-        <option value="<?= h($code) ?>"<?= $lang === $code ? ' selected' : '' ?>><?= h($label) ?></option>
-    <?php endforeach; ?>
-</select>
-</div>
-<div class="profile-col">
 <h2>Passwort ändern</h2>
+<?php if ($saved): ?>
+    <p class="lead">Passwort gespeichert.</p>
+<?php endif; ?>
 <?php if ($error !== ''): ?>
     <p class="form-error"><?= h($error) ?></p>
 <?php endif; ?>
@@ -124,10 +118,15 @@ page_start('Profil', false);
     <label for="password_again">Neues Passwort wiederholen</label>
     <input id="password_again" name="password_again" type="password" autocomplete="new-password" required minlength="8">
     <button class="btn" type="submit">Speichern</button>
-    <?php if ($saved === 'password'): ?>
-        <p class="form-note">Gespeichert.</p>
-    <?php endif; ?>
 </form>
+</div>
+<div class="profile-col">
+<h2>Sprache</h2>
+<select class="lang-select" id="lang" name="lang" aria-label="Sprache" onchange="location.href='?lang=' + this.value">
+    <?php foreach (['en' => 'EN', 'de' => 'DE', 'fr' => 'FR', 'it' => 'IT'] as $code => $label): ?>
+        <option value="<?= h($code) ?>"<?= $lang === $code ? ' selected' : '' ?>><?= h($label) ?></option>
+    <?php endforeach; ?>
+</select>
 
 <?php if ((string) $user['role'] === 'admin'): ?>
     <h2>Verein</h2>
@@ -142,73 +141,20 @@ page_start('Profil', false);
         <label for="logo">Vereinslogo</label>
         <input id="logo" name="logo" type="file" accept="image/jpeg,image/png,image/webp">
         <button class="btn" type="submit">Verein speichern</button>
-        <?php if ($saved === 'club'): ?>
-            <p class="form-note">Gespeichert.</p>
-        <?php endif; ?>
     </form>
 <?php endif; ?>
 </div>
 </div>
 
-<div class="account-actions">
-    <?php if ($accountError !== ''): ?>
-        <p class="form-error"><?= h($accountError) ?></p>
-    <?php endif; ?>
-    <a class="btn btn-danger" href="/logout.php">Logout</a>
-    <form method="post" action="/profile.php" onsubmit="return confirm('Account wirklich löschen?');">
-        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-        <input type="hidden" name="action" value="delete">
-        <button class="btn btn-danger" type="submit">Account löschen</button>
-    </form>
-    <p class="help-line">Bei Problemen oder Fragen an <a href="mailto:contact@cineluuk.ch">contact@cineluuk.ch</a> schreiben.</p>
-</div>
-<script>
-document.getElementById('share-photographer').addEventListener('click', function () {
-    var button = this;
-    button.disabled = true;
-    fetch('/photographer-pdf.php', { credentials: 'same-origin' })
-        .then(function (response) {
-            if (!response.ok) {
-                throw new Error('PDF');
-            }
-            var name = 'mcm-fotograf.pdf';
-            var header = response.headers.get('Content-Disposition') || '';
-            var match = header.match(/filename="([^"]+)"/);
-            if (match) {
-                name = match[1];
-            }
-            return response.blob().then(function (blob) {
-                return { blob: blob, name: name };
-            });
-        })
-        .then(function (fileInfo) {
-            var file = new File([fileInfo.blob], fileInfo.name, { type: 'application/pdf' });
-            var phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
-                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-            if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
-                return navigator.share({
-                    files: [file],
-                    title: 'MCM Fotograf'
-                });
-            }
-            var url = URL.createObjectURL(fileInfo.blob);
-            var link = document.createElement('a');
-            link.href = url;
-            link.download = fileInfo.name;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        })
-        .catch(function (error) {
-            if (!error || error.name !== 'AbortError') {
-                window.alert('Das PDF konnte nicht geteilt werden.');
-            }
-        })
-        .then(function () {
-            button.disabled = false;
-        });
-});
-</script>
+<?php if ($accountError !== ''): ?>
+    <p class="form-error"><?= h($accountError) ?></p>
+<?php endif; ?>
+<a class="btn btn-danger" href="/logout.php">Logout</a>
+<form method="post" action="/profile.php" onsubmit="return confirm('Account wirklich löschen?');">
+    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+    <input type="hidden" name="action" value="delete">
+    <button class="btn btn-danger" type="submit">Account löschen</button>
+</form>
+<p class="help-line">Bei Problemen oder Fragen an <a href="mailto:contact@cineluuk.ch">contact@cineluuk.ch</a> schreiben.</p>
 <?php
 page_end('profile');

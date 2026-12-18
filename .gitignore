@@ -7,7 +7,3 @@ uploads/incoming/*
 !uploads/incoming/.htaccess
 uploads/clubs/*
 !uploads/clubs/.htaccess
-uploads/clubicons/*
-!uploads/clubicons/.htaccess
-uploads/templates/*
-!uploads/templates/.htaccess

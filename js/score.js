@@ -10,25 +10,11 @@
     var scale = 1;
     var panX = 0;
     var panY = 0;
+    var drag = null;
 
     function text(id) {
         var el = document.getElementById(id);
         return el ? el.value.trim() : '';
-    }
-
-    function styleFont() {
-        var name = (config.style && config.style.font) || 'Bebas Neue';
-        return '"' + String(name).replace(/"/g, '') + '", Arial, sans-serif';
-    }
-
-    function styleSize() {
-        var size = Number(config.style && config.style.size);
-        return size >= 16 && size <= 200 ? size : 96;
-    }
-
-    function styleColor() {
-        var color = config.style && config.style.color;
-        return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#f5c400';
     }
 
     function coverSize() {
@@ -56,45 +42,68 @@
             return;
         }
 
+        var frame = coverSize();
         ctx.fillStyle = '#111111';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        if (config.fixed) {
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        } else {
-            var frame = coverSize();
-            ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
+        ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
+
+        var gradient = ctx.createLinearGradient(0, canvas.height - 420, 0, canvas.height);
+        gradient.addColorStop(0, 'rgba(17,17,17,0)');
+        gradient.addColorStop(1, 'rgba(17,17,17,0.92)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, canvas.height - 420, canvas.width, 420);
+
+        ctx.font = '72px "Bebas Neue", Arial, sans-serif';
+        ctx.textBaseline = 'middle';
+        var label = config.badge;
+        var badgeWidth = ctx.measureText(label).width + 56;
+        ctx.fillStyle = '#f5c400';
+        ctx.fillRect(48, 48, badgeWidth, 92);
+        ctx.fillStyle = '#141414';
+        ctx.fillText(label, 76, 94);
+
+        var score = (text('home') || '0') + ' : ' + (text('away') || '0');
+        ctx.fillStyle = '#f5c400';
+        ctx.font = '180px "Bebas Neue", Arial, sans-serif';
+        ctx.fillText(score, 48, canvas.height - 180);
+
+        ctx.fillStyle = '#f3ead2';
+        ctx.font = '42px "Bebas Neue", Arial, sans-serif';
+        ctx.fillText(config.match.toUpperCase(), 48, canvas.height - 70);
+    }
+
+    function point(event) {
+        var rect = canvas.getBoundingClientRect();
+        return {
+            x: (event.clientX - rect.left) * (canvas.width / rect.width),
+            y: (event.clientY - rect.top) * (canvas.height / rect.height)
+        };
+    }
+
+    canvas.addEventListener('pointerdown', function (event) {
+        var p = point(event);
+        drag = { x: p.x - panX, y: p.y - panY };
+        canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', function (event) {
+        if (!drag) {
+            return;
         }
-
-        var placeX = Number(config.style && config.style.x);
-        var placeY = Number(config.style && config.style.y);
-        var x = Math.max(0, Math.min(canvas.width, placeX >= 0 ? placeX : 65));
-        var y = Math.max(0, Math.min(canvas.height, placeY >= 0 ? placeY : 1306));
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = styleColor();
-        ctx.font = styleSize() + 'px ' + styleFont();
-        ctx.fillText((text('home') || '0') + ' : ' + (text('away') || '0'), x, y);
-    }
-
-    var zoom = document.getElementById('zoom');
-    if (!config.fixed && zoom) {
-        window.mcmPhotoGesture(canvas, {
-            zoom: zoom,
-            cover: coverSize,
-            draw: draw,
-            getScale: function () { return scale; },
-            setScale: function (value) { scale = value; },
-            getPan: function () { return { x: panX, y: panY }; },
-            setPan: function (x, y) { panX = x; panY = y; }
-        });
-        zoom.addEventListener('input', function (event) {
-            scale = Number(event.target.value) / 100;
-            draw();
-        });
-    }
+        event.preventDefault();
+        var p = point(event);
+        panX = p.x - drag.x;
+        panY = p.y - drag.y;
+        draw();
+    });
+    canvas.addEventListener('pointerup', function () { drag = null; });
+    canvas.addEventListener('pointercancel', function () { drag = null; });
 
     ['home', 'away'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', draw);
+    });
+    document.getElementById('zoom').addEventListener('input', function (event) {
+        scale = Number(event.target.value) / 100;
+        draw();
     });
     document.getElementById('save').addEventListener('click', function () {
         saveGraphic(canvas, config.file);

@@ -10,25 +10,11 @@
     var scale = 1;
     var panX = 0;
     var panY = 0;
+    var drag = null;
 
     function text(id) {
         var el = document.getElementById(id);
         return el ? el.value.trim() : '';
-    }
-
-    function styleFont() {
-        var name = (config.style && config.style.font) || 'Bebas Neue';
-        return '"' + String(name).replace(/"/g, '') + '", Arial, sans-serif';
-    }
-
-    function styleSize() {
-        var size = Number(config.style && config.style.size);
-        return size >= 16 && size <= 200 ? size : 72;
-    }
-
-    function styleColor() {
-        var color = config.style && config.style.color;
-        return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#f5c400';
     }
 
     function coverSize() {
@@ -56,57 +42,87 @@
             return;
         }
 
+        var frame = coverSize();
         ctx.fillStyle = '#111111';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        if (config.fixed) {
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        } else {
-            var frame = coverSize();
-            ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
-        }
+        ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
 
-        var placeX = Number(config.style && config.style.x);
-        var placeY = Number(config.style && config.style.y);
-        var x = Math.max(0, Math.min(canvas.width, placeX >= 0 ? placeX : 65));
-        var y = Math.max(0, Math.min(canvas.height, placeY >= 0 ? placeY : 1114));
-        var lines = [(text('home') || '0') + ' : ' + (text('away') || '0')];
-        var scorer = text('scorer');
+        var bar = 340;
+        var gradient = ctx.createLinearGradient(0, canvas.height - bar, 0, canvas.height);
+        gradient.addColorStop(0, 'rgba(17,17,17,0)');
+        gradient.addColorStop(1, 'rgba(17,17,17,0.92)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, canvas.height - bar, canvas.width, bar);
+
+        ctx.fillStyle = '#f5c400';
+        ctx.fillRect(48, 48, 220, 92);
+        ctx.fillStyle = '#141414';
+        ctx.font = '72px "Bebas Neue", Arial, sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('TOR', 78, 94);
+
+        var scorer = text('scorer') || 'TORSCHÜTZE';
         var minute = text('minute');
-        if (scorer !== '') {
-            lines.push(scorer.toUpperCase());
-        }
-        if (minute !== '') {
-            lines.push(minute + "'");
-        }
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = styleColor();
-        ctx.font = styleSize() + 'px ' + styleFont();
-        lines.forEach(function (line) {
-            ctx.fillText(line, x, y);
-            y += styleSize() * 1.15;
-        });
+        var score = (text('home') || '0') + ' : ' + (text('away') || '0');
+
+        ctx.fillStyle = '#f5c400';
+        ctx.font = '150px "Bebas Neue", Arial, sans-serif';
+        ctx.fillText(score, 48, canvas.height - 210);
+
+        ctx.fillStyle = '#f7f7f7';
+        ctx.font = '78px "Bebas Neue", Arial, sans-serif';
+        ctx.fillText(scorer.toUpperCase(), 48, canvas.height - 110);
+
+        ctx.fillStyle = '#f3ead2';
+        ctx.font = '42px "Bebas Neue", Arial, sans-serif';
+        var meta = minute !== '' ? minute + "'  ·  " + config.match : config.match;
+        ctx.fillText(meta.toUpperCase(), 48, canvas.height - 52);
     }
 
-    var zoom = document.getElementById('zoom');
-    if (!config.fixed && zoom) {
-        window.mcmPhotoGesture(canvas, {
-            zoom: zoom,
-            cover: coverSize,
-            draw: draw,
-            getScale: function () { return scale; },
-            setScale: function (value) { scale = value; },
-            getPan: function () { return { x: panX, y: panY }; },
-            setPan: function (x, y) { panX = x; panY = y; }
-        });
-        zoom.addEventListener('input', function (event) {
-            scale = Number(event.target.value) / 100;
-            draw();
-        });
+    function point(event) {
+        var rect = canvas.getBoundingClientRect();
+        var touch = event.touches ? event.touches[0] : event;
+        return {
+            x: (touch.clientX - rect.left) * (canvas.width / rect.width),
+            y: (touch.clientY - rect.top) * (canvas.height / rect.height)
+        };
     }
+
+    function startDrag(event) {
+        var p = point(event);
+        drag = { x: p.x - panX, y: p.y - panY };
+        if (canvas.setPointerCapture) {
+            canvas.setPointerCapture(event.pointerId);
+        }
+    }
+
+    function moveDrag(event) {
+        if (!drag) {
+            return;
+        }
+        event.preventDefault();
+        var p = point(event);
+        panX = p.x - drag.x;
+        panY = p.y - drag.y;
+        draw();
+    }
+
+    function endDrag() {
+        drag = null;
+    }
+
+    canvas.addEventListener('pointerdown', startDrag);
+    canvas.addEventListener('pointermove', moveDrag);
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
 
     ['scorer', 'minute', 'home', 'away'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', draw);
+    });
+
+    document.getElementById('zoom').addEventListener('input', function (event) {
+        scale = Number(event.target.value) / 100;
+        draw();
     });
 
     document.getElementById('save').addEventListener('click', function () {

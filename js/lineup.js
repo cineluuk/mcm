@@ -10,6 +10,7 @@
     var scale = 1;
     var panX = 0;
     var panY = 0;
+    var drag = null;
 
     function filled(prefix, count) {
         var names = [];
@@ -42,26 +43,11 @@
         };
     }
 
-    function styleFont() {
-        var name = (config.style && config.style.font) || 'Bebas Neue';
-        return '"' + String(name).replace(/"/g, '') + '", Arial, sans-serif';
-    }
-
-    function styleSize() {
-        var size = Number(config.style && config.style.size);
-        return size >= 16 && size <= 200 ? size : 48;
-    }
-
-    function styleColor() {
-        var color = config.style && config.style.color;
-        return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#f5c400';
-    }
-
     function fitFont(text, size, maxWidth, minSize) {
-        ctx.font = size + 'px ' + styleFont();
+        ctx.font = size + 'px "Bebas Neue", Arial, sans-serif';
         while (size > minSize && ctx.measureText(text).width > maxWidth) {
             size -= 2;
-            ctx.font = size + 'px ' + styleFont();
+            ctx.font = size + 'px "Bebas Neue", Arial, sans-serif';
         }
         return size;
     }
@@ -73,49 +59,94 @@
 
         var starters = filled('p', 11);
         var subs = filled('s', 7);
+        var frame = coverSize();
         ctx.fillStyle = '#111111';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        if (config.fixed) {
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        } else {
-            var frame = coverSize();
-            ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
-        }
+        ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
 
-        var names = starters.concat(subs);
-        var placeX = Number(config.style && config.style.x);
-        var placeY = Number(config.style && config.style.y);
-        var x = Math.max(0, Math.min(canvas.width, placeX >= 0 ? placeX : 86));
-        var y = Math.max(0, Math.min(canvas.height, placeY >= 0 ? placeY : 384));
-        var maxWidth = Math.max(canvas.width - x - 24, 40);
+        var shade = ctx.createLinearGradient(0, 0, canvas.width * 0.78, 0);
+        shade.addColorStop(0, 'rgba(17,17,17,0.9)');
+        shade.addColorStop(1, 'rgba(17,17,17,0)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
         ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = styleColor();
-        names.forEach(function (name) {
-            var used = fitFont(name, styleSize(), maxWidth, 16);
-            ctx.fillText(name, x, y);
-            y += used * 1.15;
+        ctx.textBaseline = 'middle';
+        var badge = 'AUFSTELLUNG';
+        ctx.font = '72px "Bebas Neue", Arial, sans-serif';
+        var badgeWidth = ctx.measureText(badge).width + 48;
+        ctx.fillStyle = '#f5c400';
+        ctx.fillRect(48, 48, badgeWidth, 92);
+        ctx.fillStyle = '#141414';
+        ctx.fillText(badge, 72, 94);
+
+        ctx.fillStyle = '#f3ead2';
+        ctx.font = '36px "Bebas Neue", Arial, sans-serif';
+        ctx.fillText(config.match.toUpperCase(), 48, 188);
+
+        var top = 250;
+        var bottom = canvas.height - 56;
+        var section = subs.length ? 52 : 0;
+        var room = Math.max(bottom - top - section, 1);
+        var starterShare = starters.length && subs.length ? 0.72 : 1;
+        var starterLine = starters.length ? Math.min(78, (room * starterShare) / starters.length) : 0;
+        var subRoom = room - starterLine * starters.length;
+        var subLine = subs.length ? Math.min(46, subRoom / subs.length) : 0;
+        var maxWidth = canvas.width - 120;
+        var y = top;
+
+        starters.forEach(function (name) {
+            var size = fitFont(name, Math.max(34, Math.floor(starterLine - 8)), maxWidth, 28);
+            ctx.fillStyle = '#f5c400';
+            ctx.fillText(name, 56, y + starterLine / 2);
+            y += starterLine;
         });
+
+        if (subs.length) {
+            y += 8;
+            ctx.fillStyle = '#f3ead2';
+            ctx.font = '32px "Bebas Neue", Arial, sans-serif';
+            ctx.fillText('AUSWECHSEL', 56, y + 20);
+            y += section;
+            subs.forEach(function (name) {
+                fitFont(name, Math.max(22, Math.floor(subLine - 6)), maxWidth, 18);
+                ctx.fillStyle = '#f3ead2';
+                ctx.fillText(name, 56, y + subLine / 2);
+                y += subLine;
+            });
+        }
     }
 
-    var zoom = document.getElementById('zoom');
-    if (!config.fixed && zoom) {
-        window.mcmPhotoGesture(canvas, {
-            zoom: zoom,
-            cover: coverSize,
-            draw: draw,
-            getScale: function () { return scale; },
-            setScale: function (value) { scale = value; },
-            getPan: function () { return { x: panX, y: panY }; },
-            setPan: function (x, y) { panX = x; panY = y; },
-            onStart: function () { hideMoveHint(); }
-        });
-        zoom.addEventListener('input', function (event) {
-            hideMoveHint();
-            scale = Number(event.target.value) / 100;
-            draw();
-        });
+    function point(event) {
+        var rect = canvas.getBoundingClientRect();
+        return {
+            x: (event.clientX - rect.left) * (canvas.width / rect.width),
+            y: (event.clientY - rect.top) * (canvas.height / rect.height)
+        };
     }
+
+    canvas.addEventListener('pointerdown', function (event) {
+        var p = point(event);
+        drag = { x: p.x - panX, y: p.y - panY };
+        canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', function (event) {
+        if (!drag) {
+            return;
+        }
+        event.preventDefault();
+        var p = point(event);
+        panX = p.x - drag.x;
+        panY = p.y - drag.y;
+        draw();
+    });
+    canvas.addEventListener('pointerup', function () { drag = null; });
+    canvas.addEventListener('pointercancel', function () { drag = null; });
+
+    document.getElementById('zoom').addEventListener('input', function (event) {
+        scale = Number(event.target.value) / 100;
+        draw();
+    });
 
     function watch(prefix, count) {
         for (var i = 0; i < count; i += 1) {
@@ -129,40 +160,8 @@
         saveGraphic(canvas, 'aufstellung.jpg');
     });
 
-    var hint = document.getElementById('move-hint');
-    var hintTimer = null;
-    var hintGone = false;
-
-    function hideMoveHint() {
-        if (!hint || hintGone) {
-            return;
-        }
-        hintGone = true;
-        clearTimeout(hintTimer);
-        hint.classList.remove('is-on');
-        setTimeout(function () {
-            hint.hidden = true;
-        }, 450);
-    }
-
-    function showMoveHint() {
-        if (!hint) {
-            return;
-        }
-        hint.hidden = false;
-        requestAnimationFrame(function () {
-            hint.classList.add('is-on');
-        });
-        hintTimer = setTimeout(hideMoveHint, 1700);
-    }
-
     img.onload = function () {
-        document.fonts.ready.then(function () {
-            draw();
-            if (!config.fixed) {
-                setTimeout(showMoveHint, 350);
-            }
-        });
+        document.fonts.ready.then(draw);
     };
     img.src = config.photo;
 })();
