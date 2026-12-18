@@ -5,17 +5,6 @@
         return;
     }
 
-    var byDay = {};
-    matches.forEach(function (match) {
-        if (!match.day) {
-            return;
-        }
-        if (!byDay[match.day]) {
-            byDay[match.day] = [];
-        }
-        byDay[match.day].push(match);
-    });
-
     var today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Zurich',
         year: 'numeric',
@@ -23,11 +12,20 @@
         day: '2-digit'
     }).format(new Date());
 
-    var labelFormat = new Intl.DateTimeFormat('de-CH', {
+    var now = Date.now();
+    var LIVE_MS = 2 * 60 * 60 * 1000;
+
+    var dateLongYear = new Intl.DateTimeFormat('de-CH', {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
         year: 'numeric',
+        timeZone: 'Europe/Zurich'
+    });
+    var dateShort = new Intl.DateTimeFormat('de-CH', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
         timeZone: 'Europe/Zurich'
     });
 
@@ -36,10 +34,12 @@
         return new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 10, 0, 0));
     }
 
-    function addDays(iso, amount) {
-        var parts = iso.split('-');
-        var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]) + amount, 12, 0, 0));
-        return date.toISOString().slice(0, 10);
+    function formatLong(iso) {
+        return dateLongYear.format(dateAt(iso));
+    }
+
+    function dayDiff(iso) {
+        return Math.round((dateAt(iso) - dateAt(today)) / 86400000);
     }
 
     function esc(value) {
@@ -48,78 +48,167 @@
         });
     }
 
-    function dayHtml(iso) {
-        var date = dateAt(iso);
-        var games = byDay[iso] || [];
-        var html = '<section class="day' + (games.length ? ' has-match' : '') + (iso === today ? ' is-today' : '') + '" data-date="' + iso + '" id="day-' + iso + '">';
-        html += '<div class="day-label">' + esc(labelFormat.format(date)) + '</div>';
-        games.forEach(function (match) {
-            var body = '<strong>' + esc(match.title) + '</strong>';
-            var place = [];
-            if (match.venue) {
-                place.push(match.venue);
-            }
-            if (match.time) {
-                place.push(match.time);
-            }
-            if (place.length) {
-                body += '<span class="meta">' + esc(place.join(', ')) + '</span>';
-            }
-            if (match.club) {
-                body += '<span class="meta">' + esc(match.club) + '</span>';
-            }
-            if (match.open) {
-                html += '<a class="match" href="/match.php?id=' + Number(match.id) + '">' + body + '</a>';
-            } else {
-                html += '<div class="match is-locked"><span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></span>' + body + '</div>';
-            }
+    function sortKey(match) {
+        if (match.kickoff) {
+            return Number(match.kickoff);
+        }
+        if (match.day) {
+            return dateAt(match.day).getTime();
+        }
+        return 0;
+    }
+
+    function isLive(match) {
+        var start = Number(match.kickoff) || 0;
+        return start > 0 && now >= start && now < start + LIVE_MS;
+    }
+
+    function isUpcoming(match) {
+        if (isLive(match)) {
+            return true;
+        }
+        var start = Number(match.kickoff) || 0;
+        if (start > 0) {
+            return start >= now;
+        }
+        return !!match.day && match.day >= today;
+    }
+
+    var dated = matches.filter(function (match) {
+        return !!match.day;
+    }).slice().sort(function (a, b) {
+        return sortKey(a) - sortKey(b);
+    });
+
+    var upcoming = dated.filter(isUpcoming);
+    var past = dated.filter(function (match) {
+        return !isUpcoming(match);
+    });
+    var featured = upcoming[0] || null;
+
+    function fixtureHtml(match) {
+        var homeText = match.homeLabel || match.home || match.title;
+        var home = '<span class="side">';
+        if (match.homeLogo) {
+            home += '<img src="' + esc(match.homeLogo) + '" alt="">';
+        }
+        home += '<span>' + esc(homeText) + '</span></span>';
+        if (!match.away) {
+            return '<strong class="fixture">' + home + '</strong>';
+        }
+        var away = '<span class="side side-away"><span>' + esc(match.awayLabel || match.away) + '</span>';
+        if (match.awayLogo) {
+            away += '<img src="' + esc(match.awayLogo) + '" alt="">';
+        }
+        away += '</span>';
+        return '<strong class="fixture">' + home + '<span class="versus">–</span>' + away + '</strong>';
+    }
+
+    function metaHtml(match, withDate) {
+        var bits = [];
+        if (withDate && match.day) {
+            bits.push(dateShort.format(dateAt(match.day)));
+        }
+        if (match.time) {
+            bits.push(match.time);
+        }
+        if (match.venue) {
+            bits.push(match.venue);
+        }
+        if (!bits.length) {
+            return '';
+        }
+        return '<span class="meta">' + esc(bits.join(' · ')) + '</span>';
+    }
+
+    function lockHtml() {
+        return '<span class="lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></span>';
+    }
+
+    function liveBadge(match) {
+        if (!isLive(match)) {
+            return '';
+        }
+        return '<div class="live"><span>LIVE</span><i class="live-dot" aria-hidden="true"></i></div>';
+    }
+
+    function matchCard(match, extraClass) {
+        var classes = 'match' + (extraClass ? ' ' + extraClass : '') + (match.open ? '' : ' is-locked');
+        var body = liveBadge(match) + fixtureHtml(match) + metaHtml(match, extraClass === 'is-row');
+        if (match.open) {
+            return '<a class="' + classes + '" href="/match.php?id=' + Number(match.id) + '">' + body + '</a>';
+        }
+        return '<div class="' + classes + '">' + lockHtml() + body + '</div>';
+    }
+
+    function relativeLabel(iso) {
+        var days = dayDiff(iso);
+        if (days === 0) {
+            return 'Heute';
+        }
+        if (days === 1) {
+            return 'Morgen';
+        }
+        if (days === -1) {
+            return 'Gestern';
+        }
+        if (days > 1 && days < 14) {
+            return 'in ' + days + ' Tagen';
+        }
+        if (days < -1 && days > -14) {
+            return 'vor ' + Math.abs(days) + ' Tagen';
+        }
+        return '';
+    }
+
+    function kickerFor(match) {
+        if (isLive(match)) {
+            return 'Live';
+        }
+        if (match.day === today) {
+            return 'Heute';
+        }
+        return 'Nächstes Spiel';
+    }
+
+    var html = '';
+
+    if (featured) {
+        var when = relativeLabel(featured.day);
+        html += '<article class="next-panel" aria-labelledby="next-date">';
+        html += '<p class="next-kicker">' + esc(kickerFor(featured)) + '</p>';
+        html += '<h2 class="next-date" id="next-date"><time datetime="' + esc(featured.day) + '">' + esc(formatLong(featured.day)) + '</time></h2>';
+        if (when && when !== kickerFor(featured)) {
+            html += '<p class="next-when">' + esc(when) + '</p>';
+        }
+        html += matchCard(featured, 'is-next');
+        html += '</article>';
+    } else {
+        html += '<div class="calendar-empty">';
+        html += '<p class="next-kicker">Nächstes Spiel</p>';
+        html += '<p class="empty">Noch kein nächstes Spiel. Trag eines mit dem Plus ein.</p>';
+        html += '</div>';
+    }
+
+    var later = upcoming.slice(featured ? 1 : 0);
+    if (later.length) {
+        html += '<section class="cal-block" aria-labelledby="cal-upcoming">';
+        html += '<h2 class="cal-heading" id="cal-upcoming">Danach</h2>';
+        later.forEach(function (match) {
+            html += matchCard(match, 'is-row');
         });
         html += '</section>';
-        return html;
     }
 
-    var future = 40;
-    var past = 40;
-    var html = '';
-    for (var offset = future; offset >= -past; offset -= 1) {
-        html += dayHtml(addDays(today, offset));
+    if (past.length) {
+        html += '<details class="cal-block past-matches">';
+        html += '<summary class="cal-heading">Vergangene Spiele <span class="cal-count">' + past.length + '</span></summary>';
+        past.slice().reverse().forEach(function (match) {
+            html += matchCard(match, 'is-row');
+        });
+        html += '</details>';
     }
+
     calendar.innerHTML = html;
-
-    var todayEl = document.getElementById('day-' + today);
-    if (todayEl) {
-        calendar.scrollTop = todayEl.offsetTop;
-    }
-
-    var growing = false;
-    calendar.addEventListener('scroll', function () {
-        if (growing) {
-            return;
-        }
-        if (calendar.scrollTop < 240 && future < 500) {
-            growing = true;
-            var first = calendar.firstElementChild.getAttribute('data-date');
-            var chunk = '';
-            var count = 21;
-            for (var i = count; i >= 1; i -= 1) {
-                chunk += dayHtml(addDays(first, i));
-            }
-            var previous = calendar.scrollHeight;
-            calendar.insertAdjacentHTML('afterbegin', chunk);
-            calendar.scrollTop += calendar.scrollHeight - previous;
-            future += count;
-            growing = false;
-        } else if (calendar.scrollHeight - calendar.scrollTop - calendar.clientHeight < 240 && past < 500) {
-            growing = true;
-            var last = calendar.lastElementChild.getAttribute('data-date');
-            var more = '';
-            var extra = 21;
-            for (var n = 1; n <= extra; n += 1) {
-                more += dayHtml(addDays(last, -n));
-            }
-            calendar.insertAdjacentHTML('beforeend', more);
-            past += extra;
-            growing = false;
-        }
-    });
+    calendar.classList.add('is-overview');
 })();
