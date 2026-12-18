@@ -74,6 +74,7 @@ function mcm_ensure_club_columns(PDO $pdo): void
         if (!in_array('club', $matchCols, true)) {
             $pdo->exec('ALTER TABLE mcm_matches ADD COLUMN club TEXT');
         }
+        mcm_ensure_photo_club($pdo);
         return;
     }
 
@@ -83,4 +84,38 @@ function mcm_ensure_club_columns(PDO $pdo): void
     if ($pdo->query("SHOW COLUMNS FROM mcm_matches LIKE 'club'")->fetch() === false) {
         $pdo->exec('ALTER TABLE mcm_matches ADD COLUMN club VARCHAR(190) NULL');
     }
+    mcm_ensure_photo_club($pdo);
+}
+
+function mcm_ensure_photo_club(PDO $pdo): void
+{
+    $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'sqlite') {
+        $photoCols = array_column($pdo->query('PRAGMA table_info(mcm_photos)')->fetchAll(), 'name');
+        if (!in_array('club', $photoCols, true)) {
+            $pdo->exec('ALTER TABLE mcm_photos ADD COLUMN club TEXT');
+        }
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS mcm_ftp_accounts (
+                club_slug TEXT PRIMARY KEY,
+                club_name TEXT NOT NULL,
+                ftp_user TEXT NOT NULL,
+                ftp_pass TEXT NOT NULL
+            )'
+        );
+        return;
+    }
+
+    if ($pdo->query("SHOW COLUMNS FROM mcm_photos LIKE 'club'")->fetch() === false) {
+        $pdo->exec('ALTER TABLE mcm_photos ADD COLUMN club VARCHAR(64) NULL');
+    }
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS mcm_ftp_accounts (
+            club_slug VARCHAR(32) NOT NULL,
+            club_name VARCHAR(190) NOT NULL,
+            ftp_user VARCHAR(32) NOT NULL,
+            ftp_pass VARCHAR(64) NOT NULL,
+            PRIMARY KEY (club_slug)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 }

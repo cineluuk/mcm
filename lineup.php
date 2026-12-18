@@ -18,65 +18,43 @@ if ($match === false) {
 
 require_match_access($user, $match);
 
-$uploadError = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_ok()) {
-        $uploadError = 'Bitte das Foto erneut senden.';
-    } else {
-        $received = receive_phone_photo();
-        if (isset($received['filename'])) {
-            attach_photo_to_match($id, $received['filename']);
-            header('Location: /lineup.php?id=' . $id, true, 302);
-            exit;
-        }
-        $uploadError = (string) ($received['error'] ?? 'Upload hat nicht geklappt.');
-    }
-}
+$club = club_slug((string) $user['club']);
+$template = graphic_template_url($club, 'lineup');
+$templateSize = graphic_template_size($club, 'lineup');
 
-$images = photos_for_match($id, (string) $match['kickoff_at']);
-$photo = valid_photo((string) ($_GET['photo'] ?? ''));
-if (!photo_in_list($images, $photo)) {
-    $photo = null;
-}
-$pageUrl = '/lineup.php?id=' . $id;
-
-page_start('Aufstellung');
+page_start('Aufstellung', false);
+render_brand_head($user);
 ?>
-<p class="lead"><a href="/match.php?id=<?= (int) $match['id'] ?>">Zurück zum Spiel</a></p>
-<h1>Aufstellung</h1>
-<p class="lead"><?= h((string) $match['title']) ?></p>
-
-<?php if ($photo === null): ?>
-    <?php render_match_gallery($images, $pageUrl, $uploadError); ?>
+<?php if ($template === null): ?>
+    <?php render_missing_template('Aufstellung'); ?>
 <?php else: ?>
-    <canvas id="preview" class="preview" width="1080" height="1350"></canvas>
-    <p class="lead">Bild verschieben. Mit dem Regler zoomen.</p>
-    <label for="zoom">Zoom</label>
-    <input id="zoom" type="range" min="100" max="250" value="100">
+    <h1 class="gallery-title">Aufstellung</h1>
+    <canvas id="preview" class="preview is-fixed" width="<?= (int) $templateSize['width'] ?>" height="<?= (int) $templateSize['height'] ?>"></canvas>
 
-    <h2>Spieler</h2>
-    <?php for ($i = 0; $i < 11; $i++): ?>
-        <label for="p<?= $i ?>">Spieler <?= $i + 1 ?></label>
-        <input id="p<?= $i ?>" type="text" maxlength="28" autocomplete="off">
-    <?php endfor; ?>
+    <div class="player-fields">
+        <h2>Startelf</h2>
+        <?php for ($i = 0; $i < 11; $i++): ?>
+            <input id="p<?= $i ?>" type="text" maxlength="28" autocomplete="off" placeholder="Spieler <?= $i + 1 ?>" aria-label="Spieler <?= $i + 1 ?>">
+        <?php endfor; ?>
 
-    <h2>Auswechselspieler</h2>
-    <?php for ($i = 0; $i < 7; $i++): ?>
-        <label for="s<?= $i ?>">Auswechsel <?= $i + 1 ?></label>
-        <input id="s<?= $i ?>" type="text" maxlength="28" autocomplete="off">
-    <?php endfor; ?>
-    <p class="lead">Leere Felder erscheinen nicht auf dem Bild.</p>
+        <h2>Auswechselspieler</h2>
+        <?php for ($i = 0; $i < 7; $i++): ?>
+            <input id="s<?= $i ?>" type="text" maxlength="28" autocomplete="off" placeholder="Auswechsel <?= $i + 1 ?>" aria-label="Auswechsel <?= $i + 1 ?>">
+        <?php endfor; ?>
+    </div>
 
     <button class="btn" id="save" type="button">In Fotos sichern</button>
-    <p class="lead">Auf dem Handy öffnet sich Teilen. Auf dem iPhone „In Fotos sichern“, auf Android die Galerie.</p>
     <script>
         window.MCM_LINEUP = {
-            photo: <?= json_encode('/uploads/processed/' . rawurlencode($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= json_encode($template, JSON_UNESCAPED_SLASHES) ?>,
+            fixed: true,
+            style: <?= json_encode(graphic_text_style($club, 'lineup'), JSON_UNESCAPED_UNICODE) ?>,
             match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>
         };
     </script>
-    <script src="/js/save-graphic.js?v=2"></script>
-    <script src="/js/lineup.js?v=2"></script>
+    <script src="/js/save-graphic.js?v=4"></script>
+    <script src="/js/photo-gesture.js?v=2"></script>
+    <script src="/js/lineup.js?v=9"></script>
 <?php endif; ?>
 <?php
 page_end('calendar');

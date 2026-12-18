@@ -24,10 +24,10 @@ if ($match === false) {
 
 require_match_access($user, $match);
 
-page_start((string) $match['title']);
+page_start((string) $match['title'], false);
 ?>
-<p class="lead"><a href="/">Zurück zum Kalender</a></p>
-<h1><?= h((string) $match['title']) ?></h1>
+<?php render_brand_head($user); ?>
+<h1 class="gallery-title"><?= h((string) $match['title']) ?></h1>
 <p class="lead"><?= h(format_kickoff((string) $match['kickoff_at'])) ?></p>
 <?php if (!empty($match['venue'])): ?>
     <p class="lead"><?= h((string) $match['venue']) ?></p>
@@ -37,7 +37,7 @@ page_start((string) $match['title']);
     <a class="btn" href="/photos.php?match=<?= (int) $match['id'] ?>">Fotos</a>
     <a class="btn" href="/goal.php?id=<?= (int) $match['id'] ?>">Tor</a>
     <a class="btn" href="/lineup.php?id=<?= (int) $match['id'] ?>">Aufstellung</a>
-    <a class="btn" href="/score.php?id=<?= (int) $match['id'] ?>&amp;kind=pause">Pause</a>
+    <a class="btn" href="/score.php?id=<?= (int) $match['id'] ?>&amp;kind=pause">Halbzeitstand</a>
     <a class="btn" href="/score.php?id=<?= (int) $match['id'] ?>&amp;kind=final">Endstand</a>
 </div>
 <?php
