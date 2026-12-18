@@ -188,7 +188,7 @@
             }
             var min = 22;
             var low = min;
-            var high = 28;
+            var high = window.matchMedia('(min-width: 960px)').matches ? 36 : 28;
             var best = min;
             while (low <= high) {
                 var mid = Math.floor((low + high) / 2);
@@ -284,37 +284,136 @@
     });
 
     var nextEl = nextDay ? document.getElementById('day-' + nextDay) : null;
+    var desktopQuery = window.matchMedia('(min-width: 960px)');
+    var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var focusObserver = null;
+    var fadeTick = 0;
+
+    function isDesktop() {
+        return desktopQuery.matches;
+    }
+
+    function dayOffset(el) {
+        return el.getBoundingClientRect().top - calendar.getBoundingClientRect().top + calendar.scrollTop;
+    }
+
     function showNext() {
         if (!nextEl) {
             return;
         }
+        if (isDesktop()) {
+            var top = dayOffset(nextEl);
+            calendar.scrollTop = Math.max(0, top - ((calendar.clientHeight - nextEl.offsetHeight) / 2));
+            return;
+        }
         calendar.scrollTop = nextEl.offsetTop;
     }
-    if ('scrollRestoration' in history) {
-        history.scrollRestoration = 'manual';
-    }
+
     function updateFade() {
         var overflow = calendar.scrollHeight - calendar.clientHeight;
         calendar.classList.toggle('is-fade-top', overflow > 8 && calendar.scrollTop > 4);
         calendar.classList.toggle('is-fade-bottom', overflow > 8 && calendar.scrollHeight - calendar.scrollTop - calendar.clientHeight > 4);
     }
 
-    showNext();
-    updateFade();
-    requestAnimationFrame(function () {
-        showNext();
-        updateFade();
-    });
-    if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(function () {
-            showNext();
+    function scheduleFade() {
+        if (fadeTick) {
+            return;
+        }
+        fadeTick = requestAnimationFrame(function () {
+            fadeTick = 0;
             updateFade();
         });
     }
-    window.addEventListener('pageshow', function () {
+
+    function clearFocus() {
+        calendar.querySelectorAll('.day.is-focus').forEach(function (day) {
+            day.classList.remove('is-focus');
+        });
+    }
+
+    function watchFocus() {
+        if (focusObserver) {
+            focusObserver.disconnect();
+            focusObserver = null;
+        }
+        clearFocus();
+        if (!isDesktop() || !days.length || typeof IntersectionObserver !== 'function') {
+            return;
+        }
+        var ratios = {};
+        focusObserver = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                ratios[entry.target.id] = entry.isIntersecting ? entry.intersectionRatio : 0;
+            });
+            var bestId = '';
+            var best = 0;
+            Object.keys(ratios).forEach(function (id) {
+                if (ratios[id] > best) {
+                    best = ratios[id];
+                    bestId = id;
+                }
+            });
+            calendar.querySelectorAll('.day').forEach(function (day) {
+                day.classList.toggle('is-focus', day.id === bestId && best > 0.2);
+            });
+        }, {
+            root: calendar,
+            threshold: [0.2, 0.4, 0.6, 0.8, 1]
+        });
+        calendar.querySelectorAll('.day').forEach(function (day) {
+            focusObserver.observe(day);
+        });
+    }
+
+    function syncLayout() {
+        calendar.classList.toggle('is-carousel', isDesktop() && days.length > 0);
+        watchFocus();
+        fitTeamNames();
         showNext();
         updateFade();
+    }
+
+    if ('scrollRestoration' in history) {
+        history.scrollRestoration = 'manual';
+    }
+
+    syncLayout();
+    requestAnimationFrame(syncLayout);
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(syncLayout);
+    }
+    window.addEventListener('pageshow', syncLayout);
+    window.addEventListener('resize', function () {
+        fitTeamNames();
+        updateFade();
     });
-    window.addEventListener('resize', updateFade);
-    calendar.addEventListener('scroll', updateFade, { passive: true });
+    if (desktopQuery.addEventListener) {
+        desktopQuery.addEventListener('change', syncLayout);
+    }
+    calendar.addEventListener('scroll', scheduleFade, { passive: true });
+    calendar.addEventListener('keydown', function (event) {
+        if (!isDesktop() || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) {
+            return;
+        }
+        var dayNodes = Array.prototype.slice.call(calendar.querySelectorAll('.day'));
+        if (!dayNodes.length) {
+            return;
+        }
+        var current = calendar.querySelector('.day.is-focus') || dayNodes[0];
+        var index = dayNodes.indexOf(current);
+        var nextIndex = event.key === 'ArrowDown' ? Math.min(dayNodes.length - 1, index + 1) : Math.max(0, index - 1);
+        if (nextIndex === index) {
+            return;
+        }
+        event.preventDefault();
+        var target = dayNodes[nextIndex];
+        var top = dayOffset(target) - ((calendar.clientHeight - target.offsetHeight) / 2);
+        calendar.scrollTo({
+            top: Math.max(0, top),
+            behavior: reduceMotion.matches ? 'auto' : 'smooth'
+        });
+    });
+    if (!calendar.hasAttribute('tabindex')) {
+        calendar.setAttribute('tabindex', '0');
+    }
 })();

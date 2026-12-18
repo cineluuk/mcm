@@ -29,8 +29,11 @@ render_brand_head($user);
     <?php render_missing_template('Aufstellung'); ?>
 <?php else: ?>
     <h1 class="gallery-title">Aufstellung</h1>
+    <div class="graphic-layout">
+    <div class="graphic-preview">
     <canvas id="preview" class="preview is-fixed" width="<?= (int) $templateSize['width'] ?>" height="<?= (int) $templateSize['height'] ?>"></canvas>
-
+    </div>
+    <div class="graphic-form">
     <div class="player-fields">
         <h2>Startelf</h2>
         <?php for ($i = 0; $i < 11; $i++): ?>
@@ -44,6 +47,8 @@ render_brand_head($user);
     </div>
 
     <button class="btn" id="save" type="button">In Fotos sichern</button>
+    </div>
+    </div>
     <script>
         window.MCM_LINEUP = {
             photo: <?= json_encode($template, JSON_UNESCAPED_SLASHES) ?>,

@@ -1649,7 +1649,7 @@ img.club-mini[hidden] {
     font-size: 28pt;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 959px) {
     .app:has(.home) {
         max-width: none;
         width: 100%;
@@ -1674,7 +1674,9 @@ img.club-mini[hidden] {
         margin-right: 0;
         margin-bottom: 24px;
     }
+}
 
+@media (max-width: 1100px) {
     .by-cineluuk span {
         font-size: 11.25pt;
     }
@@ -1682,5 +1684,260 @@ img.club-mini[hidden] {
     .by-cineluuk img {
         width: 105.6px;
         margin-top: -20.5px;
+    }
+}
+
+.graphic-layout,
+.graphic-preview,
+.graphic-form,
+.template-layout,
+.profile-layout,
+.profile-col {
+    min-width: 0;
+}
+
+@media (min-width: 960px) {
+    .app {
+        max-width: 1080px;
+        padding: 22px 32px 36px;
+    }
+
+    .app:has(.home) {
+        max-width: 920px;
+        width: 100%;
+        padding: 18px 28px calc(16px + env(safe-area-inset-bottom));
+    }
+
+    .gallery-head {
+        height: 96px;
+        margin-bottom: 8px;
+    }
+
+    .gallery-title {
+        margin-bottom: 10px;
+        font-size: 32pt;
+    }
+
+    .gallery-title + .lead,
+    .app > .lead {
+        text-align: center;
+    }
+
+    .home h1 {
+        margin-bottom: 10px;
+        font-size: 34pt;
+    }
+
+    .calendar.is-carousel {
+        width: min(620px, 100%);
+        margin: 0 auto;
+        padding: 18% 0 22%;
+        scroll-snap-type: y mandatory;
+        scroll-padding-block: 22%;
+        outline: none;
+    }
+
+    .calendar.is-carousel .day {
+        scroll-snap-align: center;
+        padding-top: 8px;
+        padding-bottom: 10px;
+    }
+
+    .calendar.is-carousel .day.has-match .day-label {
+        font-size: 13px;
+        padding-bottom: 10px;
+        text-align: center;
+    }
+
+    .calendar.is-carousel .match {
+        margin-bottom: 0;
+        padding: 22px 22px 18px;
+        opacity: 0.78;
+        transform: scale(0.97);
+        transition: opacity 0.28s ease, transform 0.28s ease, border-color 0.2s ease;
+    }
+
+    .calendar.is-carousel .day.is-focus .match {
+        opacity: 1;
+        transform: scale(1);
+        border-color: color-mix(in srgb, var(--yellow) 28%, var(--line));
+    }
+
+    .calendar.is-carousel .match + .match {
+        margin-top: 10px;
+    }
+
+    .home .form {
+        width: min(560px, 100%);
+        margin-left: auto;
+        margin-right: auto;
+        max-height: 52vh;
+    }
+
+    .match-when {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    .grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+    }
+
+    .item img,
+    .gallery-column .item img {
+        height: 180px;
+    }
+
+    .gallery-column .item img {
+        height: auto;
+    }
+
+    .match-links {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        max-width: 640px;
+        margin: 8px auto 0;
+    }
+
+    .match-links .btn {
+        margin-top: 0;
+    }
+
+    .graphic-layout {
+        display: grid;
+        grid-template-columns: minmax(280px, 1fr) minmax(300px, 420px);
+        gap: 28px;
+        align-items: start;
+        margin-top: 8px;
+    }
+
+    .graphic-preview {
+        position: sticky;
+        top: 18px;
+    }
+
+    .graphic-preview .preview {
+        width: auto;
+        max-width: 100%;
+        max-height: calc(100dvh - 248px);
+        margin: 0 auto;
+        border-radius: 16px;
+        overflow: hidden;
+        object-fit: contain;
+    }
+
+    .player-fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 12px;
+    }
+
+    .player-fields h2 {
+        grid-column: 1 / -1;
+    }
+
+    .profile-layout {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 28px;
+        align-items: start;
+    }
+
+    .profile-col h2:first-child {
+        margin-top: 12px;
+    }
+
+    .account-actions {
+        max-width: 520px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .template-card {
+        padding: 20px;
+        margin-top: 18px;
+    }
+
+    .template-layout:has(.template-stage:not([hidden])) {
+        display: grid;
+        grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1.1fr);
+        gap: 20px;
+        align-items: start;
+        margin-top: 8px;
+    }
+
+    .template-layout:has(.template-stage:not([hidden])) .template-stage {
+        position: sticky;
+        top: 18px;
+    }
+
+    .app > form.form:has(#photo) {
+        width: min(420px, 100%);
+        margin-left: auto;
+        margin-right: auto;
+    }
+}
+
+@media (min-width: 960px) and (hover: hover) and (pointer: fine) {
+    .item,
+    .match,
+    .template-card,
+    .club-option,
+    .ftp-card {
+        transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+
+    .item:hover {
+        transform: scale(1.02);
+        border-color: color-mix(in srgb, var(--yellow) 30%, var(--line));
+    }
+
+    .calendar:not(.is-carousel) .match:hover,
+    .calendar.is-carousel .day.is-focus .match:hover {
+        border-color: color-mix(in srgb, var(--yellow) 34%, var(--line));
+    }
+
+    .template-card:hover,
+    .ftp-card:hover {
+        border-color: color-mix(in srgb, var(--yellow) 22%, var(--line));
+    }
+
+    .btn,
+    .add-match,
+    .profile-link,
+    .upload-link,
+    .back-link,
+    .edit-match,
+    .today-jump,
+    .match-actions a,
+    .match-actions .shot,
+    .club-mark,
+    .club-trigger {
+        transition: scale 0.16s ease, filter 0.16s ease;
+    }
+
+    .btn:hover,
+    .club-trigger:hover {
+        filter: brightness(1.06);
+    }
+}
+
+@media (min-width: 1200px) {
+    .grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 960px) and (prefers-reduced-motion: reduce) {
+    .calendar.is-carousel .match,
+    .item,
+    .match,
+    .template-card,
+    .club-option,
+    .ftp-card {
+        transition: none;
+        transform: none;
     }
 }

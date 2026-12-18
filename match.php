@@ -33,7 +33,7 @@ page_start((string) $match['title'], false);
     <p class="lead"><?= h((string) $match['venue']) ?></p>
 <?php endif; ?>
 
-<div class="stack">
+<div class="stack match-links">
     <a class="btn" href="/photos.php?match=<?= (int) $match['id'] ?>">Fotos</a>
     <a class="btn" href="/goal.php?id=<?= (int) $match['id'] ?>">Tor</a>
     <a class="btn" href="/lineup.php?id=<?= (int) $match['id'] ?>">Aufstellung</a>

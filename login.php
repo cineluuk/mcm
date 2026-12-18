@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
     <meta name="theme-color" content="#070707">
     <?= favicon_tags() ?>
-    <link rel="stylesheet" href="/css/app.css?v=129">
+    <link rel="stylesheet" href="/css/app.css?v=133">
     <?php if (!$localLogin): ?>
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     <?php endif; ?>
@@ -258,22 +258,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             color5: [0.86, 0.86, 0.86]
         };
         if (!/^#[0-9A-Fa-f]{6}$/.test(hex || '')) {
-            return gold;
+            return gradientShades(gold);
         }
         var rgb = hexRgb(hex);
         if (Math.max(rgb[0], rgb[1], rgb[2]) < 0.2) {
-            return white;
+            return gradientShades(white);
         }
         var club = rgbHsl(rgb);
         if (club.s < 0.08) {
-            return gold;
+            return gradientShades(gold);
         }
         var out = {};
         Object.keys(gold).forEach(function (key) {
             var slot = rgbHsl(gold[key]);
-            out[key] = hslRgb(club.h, slot.s, slot.l);
+            out[key] = hslRgb(club.h, Math.min(1, slot.s * 1.08), slot.l);
         });
-        return out;
+        return gradientShades(out);
+    }
+
+    function gradientShades(colors) {
+        var base = colors.color1;
+        colors.color2 = [base[0] * 0.08, base[1] * 0.08, base[2] * 0.08];
+        colors.color4 = [
+            colors.color3[0] * 0.1 + 0.02,
+            colors.color3[1] * 0.1 + 0.02,
+            colors.color3[2] * 0.1 + 0.02
+        ];
+        colors.color6 = [colors.color5[0] * 0.09, colors.color5[1] * 0.09, colors.color5[2] * 0.09];
+        return colors;
     }
 
     function applyGradient(hex) {
@@ -282,8 +294,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         var colors = gradientColors(hex);
         window.cineluukGradient.color1 = colors.color1;
+        window.cineluukGradient.color2 = colors.color2;
         window.cineluukGradient.color3 = colors.color3;
+        window.cineluukGradient.color4 = colors.color4;
         window.cineluukGradient.color5 = colors.color5;
+        window.cineluukGradient.color6 = colors.color6;
     }
 
     function applyClubColor(color) {

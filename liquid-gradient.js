@@ -130,11 +130,11 @@
                 uTime: { value: 0 },
                 uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
                 uColor1: { value: new THREE.Vector3(1.0, 0.796, 0.016) },
-                uColor2: { value: new THREE.Vector3(0.0, 0.0, 0.0) },
+                uColor2: { value: new THREE.Vector3(0.072, 0.054, 0.008) },
                 uColor3: { value: new THREE.Vector3(1.0, 0.898, 0.42) },
-                uColor4: { value: new THREE.Vector3(0.122, 0.122, 0.122) },
+                uColor4: { value: new THREE.Vector3(0.095, 0.075, 0.036) },
                 uColor5: { value: new THREE.Vector3(1.0, 0.796, 0.016) },
-                uColor6: { value: new THREE.Vector3(0.0, 0.0, 0.0) },
+                uColor6: { value: new THREE.Vector3(0.074, 0.054, 0.009) },
                 uSpeed: { value: 0.5 },
                 uIntensity: { value: 0.85 },
                 uTouchTexture: { value: null },
@@ -162,8 +162,11 @@
                 if (typeof tune.speed === "number") this.uniforms.uSpeed.value = tune.speed;
                 if (typeof tune.soft === "number") this.uniforms.uSoft.value = tune.soft;
                 setColor("uColor1", tune.color1);
+                setColor("uColor2", tune.color2);
                 setColor("uColor3", tune.color3);
+                setColor("uColor4", tune.color4);
                 setColor("uColor5", tune.color5);
+                setColor("uColor6", tune.color6);
             }
         }
 
@@ -300,12 +303,14 @@
             color *= uIntensity;
 
             float luminance = dot(color, vec3(0.299, 0.587, 0.114));
-            color = mix(vec3(luminance), color, mix(1.15, 0.95, uSoft));
-            color = pow(color, vec3(0.94));
+            color = mix(vec3(luminance), color, mix(1.16, 0.96, uSoft));
+            color = pow(color, vec3(0.92));
 
             float brightness = length(color);
-            float mixFactor = smoothstep(0.02, 0.95, brightness);
-            color = mix(uDarkNavy, color, mixFactor);
+            float mixFactor = smoothstep(0.0, 0.88, brightness);
+            vec3 floorTint = uColor1 * 0.055 + uColor5 * 0.02;
+            color = mix(floorTint, color, max(mixFactor, 0.16));
+            color = min(color, vec3(0.4));
 
             return clamp(color, vec3(0.0), vec3(1.0));
           }
@@ -361,8 +366,11 @@
                 color.z += (value[2] - color.z) * ease;
             };
             pull("uColor1", tune.color1);
+            pull("uColor2", tune.color2);
             pull("uColor3", tune.color3);
+            pull("uColor4", tune.color4);
             pull("uColor5", tune.color5);
+            pull("uColor6", tune.color6);
         }
 
         onResize(width, height) {
@@ -388,7 +396,7 @@
             });
 
             this.renderer.setSize(window.innerWidth, window.innerHeight);
-            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth >= 960 ? 1.5 : 2));
             this.renderer.domElement.id = "webGLApp";
             document.body.prepend(this.renderer.domElement);
 

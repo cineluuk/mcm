@@ -69,6 +69,7 @@ $samples = [
                 <?php endforeach; ?>
             </select>
             <p class="muted template-empty"<?= $hasImage ? ' hidden' : '' ?>>Noch keine Vorlage.</p>
+            <div class="template-layout">
             <canvas class="template-stage" data-lines="<?= h(json_encode($samples[$kind], JSON_UNESCAPED_UNICODE)) ?>"<?= $hasImage ? ' data-src="' . h($url) . '"' : ' hidden' ?>></canvas>
             <div class="template-tools"<?= $hasImage ? '' : ' hidden' ?>>
                 <label for="font-<?= h($kind) ?>">Schrift</label>
@@ -98,6 +99,7 @@ $samples = [
                     </div>
                 </div>
                 <p class="muted">Ziehen verschiebt den Text. Breite und Höhe sind die Pixel vom linken oberen Bildrand bis zum ersten Namen. Die Zeilen bleiben untereinander.</p>
+            </div>
             </div>
             <button class="btn" type="submit">Speichern</button>
             <?php if ($savedKind === $kind): ?>

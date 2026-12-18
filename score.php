@@ -40,8 +40,11 @@ render_brand_head($user);
 <?php else: ?>
     <h1 class="gallery-title"><?= h($graphic['title']) ?></h1>
     <p class="lead"><?= h((string) $match['title']) ?></p>
+    <div class="graphic-layout">
+    <div class="graphic-preview">
     <canvas id="preview" class="preview is-fixed" width="<?= (int) $templateSize['width'] ?>" height="<?= (int) $templateSize['height'] ?>"></canvas>
-
+    </div>
+    <div class="graphic-form">
     <div class="score-row">
         <div>
             <label for="home">Heim</label>
@@ -55,6 +58,8 @@ render_brand_head($user);
     </div>
 
     <button class="btn" id="save" type="button">In Fotos sichern</button>
+    </div>
+    </div>
     <script>
         window.MCM_SCORE = {
             photo: <?= json_encode($template, JSON_UNESCAPED_SLASHES) ?>,

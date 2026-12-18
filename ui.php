@@ -62,7 +62,7 @@ function page_start(string $title, bool $back = true): void
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Oswald:wght@500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/app.css?v=129">
+    <link rel="stylesheet" href="/css/app.css?v=133">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
@@ -78,19 +78,22 @@ function liquid_gradient_tags(?string $hex): string
 
     $config = [
         'soft' => 1,
-        'intensity' => 0.7,
-        'gradientSize' => 0.95,
-        'color1Weight' => 0.62,
-        'color2Weight' => 1.55,
-        'speed' => 0.32,
+        'intensity' => 0.78,
+        'gradientSize' => 1.02,
+        'color1Weight' => 0.74,
+        'color2Weight' => 1.48,
+        'speed' => 0.3,
         'color1' => $colors['color1'],
+        'color2' => $colors['color2'],
         'color3' => $colors['color3'],
+        'color4' => $colors['color4'],
         'color5' => $colors['color5'],
+        'color6' => $colors['color6'],
     ];
 
     return '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>'
         . '<script>window.cineluukGradient=' . json_encode($config, JSON_UNESCAPED_SLASHES) . ';</script>'
-        . '<script src="/liquid-gradient.js?v=6"></script>';
+        . '<script src="/liquid-gradient.js?v=9"></script>';
 }
 
 function mcm_gradient_colors(?string $hex): array
@@ -106,24 +109,46 @@ function mcm_gradient_colors(?string $hex): array
         'color5' => [0.86, 0.86, 0.86],
     ];
     if ($hex === null || preg_match('/^#[0-9A-F]{6}$/', $hex) !== 1) {
-        return $gold;
+        return mcm_gradient_shades($gold);
     }
 
     $rgb = mcm_hex_rgb($hex);
     if (max($rgb) < 0.2) {
-        return $white;
+        return mcm_gradient_shades($white);
     }
 
     $club = mcm_rgb_hsl(...$rgb);
     if ($club['s'] < 0.08) {
-        return $gold;
+        return mcm_gradient_shades($gold);
     }
 
     $colors = [];
     foreach ($gold as $key => $slotRgb) {
         $slot = mcm_rgb_hsl($slotRgb[0], $slotRgb[1], $slotRgb[2]);
-        $colors[$key] = mcm_hsl_rgb($club['h'], $slot['s'], $slot['l']);
+        $colors[$key] = mcm_hsl_rgb($club['h'], min(1, $slot['s'] * 1.08), $slot['l']);
     }
+
+    return mcm_gradient_shades($colors);
+}
+
+function mcm_gradient_shades(array $colors): array
+{
+    $base = $colors['color1'];
+    $colors['color2'] = [
+        round($base[0] * 0.08, 4),
+        round($base[1] * 0.08, 4),
+        round($base[2] * 0.08, 4),
+    ];
+    $colors['color4'] = [
+        round(($colors['color3'][0] * 0.1) + 0.02, 4),
+        round(($colors['color3'][1] * 0.1) + 0.02, 4),
+        round(($colors['color3'][2] * 0.1) + 0.02, 4),
+    ];
+    $colors['color6'] = [
+        round($colors['color5'][0] * 0.09, 4),
+        round($colors['color5'][1] * 0.09, 4),
+        round($colors['color5'][2] * 0.09, 4),
+    ];
 
     return $colors;
 }

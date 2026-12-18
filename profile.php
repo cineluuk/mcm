@@ -91,6 +91,8 @@ page_start('Profil', false);
 ?>
 <?php render_brand_head($user); ?>
 
+<div class="profile-layout">
+<div class="profile-col">
 <h2>Verbindungsadresse für Fotografen</h2>
 <div class="ftp-card">
     <dl>
@@ -102,6 +104,14 @@ page_start('Profil', false);
     <button class="btn" id="share-photographer" type="button">Angaben teilen</button>
 </div>
 
+<h2>Sprache</h2>
+<select class="lang-select" id="lang" name="lang" aria-label="Sprache" onchange="location.href='?lang=' + this.value">
+    <?php foreach (['en' => 'EN', 'de' => 'DE', 'fr' => 'FR', 'it' => 'IT'] as $code => $label): ?>
+        <option value="<?= h($code) ?>"<?= $lang === $code ? ' selected' : '' ?>><?= h($label) ?></option>
+    <?php endforeach; ?>
+</select>
+</div>
+<div class="profile-col">
 <h2>Passwort ändern</h2>
 <?php if ($error !== ''): ?>
     <p class="form-error"><?= h($error) ?></p>
@@ -118,13 +128,6 @@ page_start('Profil', false);
         <p class="form-note">Gespeichert.</p>
     <?php endif; ?>
 </form>
-
-<h2>Sprache</h2>
-<select class="lang-select" id="lang" name="lang" aria-label="Sprache" onchange="location.href='?lang=' + this.value">
-    <?php foreach (['en' => 'EN', 'de' => 'DE', 'fr' => 'FR', 'it' => 'IT'] as $code => $label): ?>
-        <option value="<?= h($code) ?>"<?= $lang === $code ? ' selected' : '' ?>><?= h($label) ?></option>
-    <?php endforeach; ?>
-</select>
 
 <?php if ((string) $user['role'] === 'admin'): ?>
     <h2>Verein</h2>
@@ -144,6 +147,8 @@ page_start('Profil', false);
         <?php endif; ?>
     </form>
 <?php endif; ?>
+</div>
+</div>
 
 <div class="account-actions">
     <?php if ($accountError !== ''): ?>
