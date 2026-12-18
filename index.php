@@ -57,13 +57,30 @@ $defaultKickoff = (new DateTimeImmutable('now', new DateTimeZone('Europe/Zurich'
 $calendar = [];
 foreach ($matches as $match) {
     $moment = kickoff_moment((string) $match['kickoff_at']);
+    $title = (string) $match['title'];
+    $sides = preg_split('/\s+[–—-]\s+/u', $title, 2) ?: [];
+    $home = isset($sides[1]) ? trim((string) $sides[0]) : $title;
+    $away = isset($sides[1]) ? trim((string) $sides[1]) : '';
+    $homeLogo = swiss_team_logo($home);
+    $awayLogo = $away !== '' ? swiss_team_logo($away) : null;
+    if ($homeLogo === null && $awayLogo === null) {
+        $owner = (string) ($match['club'] ?? '');
+        $homeLogo = club_logo_url($owner) ?? swiss_team_logo($owner);
+    }
     $calendar[] = [
         'id' => (int) $match['id'],
-        'title' => (string) $match['title'],
+        'title' => $title,
         'time' => $moment instanceof DateTimeImmutable ? $moment->format('H:i') : '',
         'day' => $moment instanceof DateTimeImmutable ? $moment->format('Y-m-d') : '',
+        'kickoff' => $moment instanceof DateTimeImmutable ? $moment->getTimestamp() * 1000 : 0,
         'venue' => (string) ($match['venue'] ?? ''),
         'club' => (string) ($match['club'] ?? ''),
+        'home' => $home,
+        'away' => $away,
+        'homeLabel' => $home,
+        'awayLabel' => $away,
+        'homeLogo' => $homeLogo ?? '',
+        'awayLogo' => $awayLogo ?? '',
         'open' => can_open_match($user, $match),
     ];
 }
@@ -83,7 +100,7 @@ page_start('Spielkalender', false);
             <?php endif; ?>
         </a>
     </div>
-    <h1>Spielkalender</h1>
+    <h1 id="home-title">Spielkalender</h1>
     <div class="calendar" id="calendar"></div>
 
 <?php if ($error !== ''): ?>
@@ -114,7 +131,7 @@ page_start('Spielkalender', false);
 <script>
 window.MCM_CALENDAR = <?= json_encode($calendar, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 </script>
-<script src="/js/home.js?v=3"></script>
+<script src="/js/home.js?v=4"></script>
 <script>
 document.getElementById('show-form').addEventListener('click', function () {
     var form = document.getElementById('match-form');
