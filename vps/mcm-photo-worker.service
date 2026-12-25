@@ -1,0 +1,21 @@
+[Unit]
+Description=MCM camera photo pipeline
+After=network-online.target vsftpd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+Nice=-5
+CPUWeight=200
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+Restart=always
+RestartSec=2
+ExecStart=/var/www/cineluuk-mcm/process_images.sh
+StandardOutput=append:/var/www/cineluuk-mcm/process.log
+StandardError=append:/var/www/cineluuk-mcm/process.log
+
+[Install]
+WantedBy=multi-user.target

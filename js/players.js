@@ -1,0 +1,786 @@
+(function () {
+    var i18n = window.MCM_I18N || {};
+    var squad = Array.isArray(window.MCM_PLAYERS) ? window.MCM_PLAYERS.slice() : [];
+    squad.sort(function (a, b) {
+        var left = a && a.number !== null && a.number !== undefined ? Number(a.number) : 999;
+        var right = b && b.number !== null && b.number !== undefined ? Number(b.number) : 999;
+        if (left !== right) {
+            return left - right;
+        }
+        return String(a && a.name || '').localeCompare(String(b && b.name || ''), 'de');
+    });
+
+    function fold(value) {
+        return String(value || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/ß/g, 'ss');
+    }
+
+    function matches(player, query) {
+        var raw = String(query || '').trim();
+        if (raw === '') {
+            return true;
+        }
+        var numberQuery = raw.replace(/^#/, '').trim();
+        if (/^\d+$/.test(numberQuery) && player.number !== null && String(player.number).indexOf(numberQuery) === 0) {
+            return true;
+        }
+        return fold(player.name).indexOf(fold(raw)) !== -1;
+    }
+
+    function colorDist(a, b) {
+        return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    }
+
+    function pixelAt(data, width, x, y) {
+        var i = (y * width + x) * 4;
+        return [data[i], data[i + 1], data[i + 2]];
+    }
+
+    function medianColor(colors) {
+        var out = [];
+        for (var c = 0; c < 3; c += 1) {
+            var vals = colors.map(function (color) { return color[c]; }).sort(function (a, b) { return a - b; });
+            out.push(vals[Math.floor(vals.length / 2)]);
+        }
+        return out;
+    }
+
+    function rgbCss(color) {
+        return 'rgb(' + color[0] + ', ' + color[1] + ', ' + color[2] + ')';
+    }
+
+    function medianAt(values) {
+        var sorted = values.slice().sort(function (a, b) { return a - b; });
+        return sorted[Math.floor(sorted.length / 2)];
+    }
+
+    function rowMedian(data, width, x0, x1, y) {
+        var colors = [];
+        var x;
+        for (x = x0; x <= x1; x += 1) {
+            colors.push(pixelAt(data, width, x, y));
+        }
+        return medianColor(colors);
+    }
+
+    function portraitBox(data, width, height) {
+        var outer = pixelAt(data, width, 2, 2);
+        var tol = 28;
+        var minX = width;
+        var minY = height;
+        var maxX = 0;
+        var maxY = 0;
+        var x;
+        var y;
+        for (y = 0; y < height; y += 2) {
+            for (x = 0; x < width; x += 2) {
+                if (colorDist(pixelAt(data, width, x, y), outer) > tol) {
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        var margin = Math.min(minX, minY, width - 1 - maxX, height - 1 - maxY);
+        if (maxX > minX && maxY > minY && margin >= Math.min(width, height) * 0.06) {
+            return { x0: minX, y0: minY, x1: maxX, y1: maxY };
+        }
+        return { x0: 0, y0: 0, x1: width - 1, y1: height - 1 };
+    }
+
+    function measureHead(data, width, height) {
+        var box = portraitBox(data, width, height);
+        var bw = box.x1 - box.x0 + 1;
+        var bh = box.y1 - box.y0 + 1;
+        var topBg = medianColor([
+            pixelAt(data, width, box.x0 + 3, box.y0 + 3),
+            pixelAt(data, width, box.x1 - 3, box.y0 + 3),
+            pixelAt(data, width, box.x0 + 3, Math.min(height - 1, box.y0 + 10)),
+            pixelAt(data, width, box.x1 - 3, Math.min(height - 1, box.y0 + 10))
+        ]);
+        var widths = [];
+        var lefts = [];
+        var rights = [];
+        var sides = [];
+        var p;
+        for (p = 0.30; p <= 0.50; p += 0.04) {
+            var y = box.y0 + Math.round(bh * p);
+            var edge = Math.max(4, Math.round(bw * 0.04));
+            var leftBg = rowMedian(data, width, box.x0, Math.min(box.x1, box.x0 + edge), y);
+            var rightBg = rowMedian(data, width, Math.max(box.x0, box.x1 - edge), box.x1, y);
+            sides.push(leftBg, rightBg);
+            var cx = Math.round((box.x0 + box.x1) / 2);
+            var left = box.x0;
+            var right = box.x1;
+            var run = 0;
+            var x;
+            for (x = cx; x >= box.x0; x -= 1) {
+                if (colorDist(pixelAt(data, width, x, y), leftBg) <= 40) {
+                    run += 1;
+                    if (run >= 4) {
+                        left = Math.min(box.x1, x + 4);
+                        break;
+                    }
+                } else {
+                    run = 0;
+                    left = x;
+                }
+            }
+            run = 0;
+            for (x = cx; x <= box.x1; x += 1) {
+                if (colorDist(pixelAt(data, width, x, y), rightBg) <= 40) {
+                    run += 1;
+                    if (run >= 4) {
+                        right = Math.max(box.x0, x - 4);
+                        break;
+                    }
+                } else {
+                    run = 0;
+                    right = x;
+                }
+            }
+            if (right - left > bw * 0.28) {
+                widths.push(right - left + 1);
+                lefts.push(left);
+                rights.push(right);
+            }
+        }
+        if (!widths.length) {
+            return null;
+        }
+        var headW = medianAt(widths);
+        var leftEdge = medianAt(lefts);
+        var rightEdge = medianAt(rights);
+        var headCx = Math.round((leftEdge + rightEdge) / 2);
+        var top = box.y0;
+        var y;
+        for (y = box.y0; y <= box.y1; y += 1) {
+            var hit = 0;
+            var x;
+            for (x = leftEdge; x <= rightEdge; x += 2) {
+                if (colorDist(pixelAt(data, width, x, y), topBg) > 36) {
+                    hit += 1;
+                }
+            }
+            if (hit > (rightEdge - leftEdge) * 0.12) {
+                top = y;
+                break;
+            }
+        }
+        var fill = medianColor(sides);
+        if (colorDist(fill, topBg) > 70) {
+            fill = topBg;
+        }
+        return {
+            box: box,
+            top: top,
+            cx: headCx,
+            headW: headW,
+            bg: fill
+        };
+    }
+
+    function normalizeFaceImage(img) {
+        var width = img.naturalWidth;
+        var height = img.naturalHeight;
+        if (!width || !height) {
+            return null;
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        var ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) {
+            return null;
+        }
+        ctx.drawImage(img, 0, 0);
+        var image = ctx.getImageData(0, 0, width, height);
+        var measured = measureHead(image.data, width, height);
+        if (!measured) {
+            return { color: rgbCss(pixelAt(image.data, width, 2, 2)) };
+        }
+        var size = 512;
+        var scale = (size * 0.52) / Math.max(1, measured.headW);
+        var out = document.createElement('canvas');
+        out.width = size;
+        out.height = size;
+        var outCtx = out.getContext('2d');
+        if (!outCtx) {
+            return null;
+        }
+        outCtx.fillStyle = rgbCss(measured.bg);
+        outCtx.fillRect(0, 0, size, size);
+        var box = measured.box;
+        var dx = (size / 2) + (box.x0 - measured.cx) * scale;
+        var dy = (size * 0.12) + (box.y0 - measured.top) * scale;
+        var dw = (box.x1 - box.x0 + 1) * scale;
+        var dh = (box.y1 - box.y0 + 1) * scale;
+        outCtx.drawImage(
+            canvas,
+            box.x0,
+            box.y0,
+            box.x1 - box.x0 + 1,
+            box.y1 - box.y0 + 1,
+            dx,
+            dy,
+            dw,
+            dh
+        );
+        return { src: out.toDataURL('image/jpeg', 0.92), color: rgbCss(measured.bg) };
+    }
+
+    function prepareFace(wrap, img) {
+        function apply() {
+            if (img.dataset.faceReady === '1') {
+                return;
+            }
+            img.dataset.faceReady = '1';
+            try {
+                var result = normalizeFaceImage(img);
+                if (!result) {
+                    return;
+                }
+                if (result.color) {
+                    wrap.style.background = result.color;
+                }
+                if (result.src) {
+                    img.src = result.src;
+                }
+            } catch (error) {
+                img.dataset.faceReady = '0';
+            }
+        }
+        if (img.complete && img.naturalWidth) {
+            apply();
+        } else {
+            img.addEventListener('load', apply);
+        }
+    }
+
+    function face(player) {
+        var wrap = document.createElement('span');
+        wrap.className = 'player-face';
+        if (player && player.photo) {
+            var img = document.createElement('img');
+            img.src = player.photo;
+            img.alt = '';
+            img.addEventListener('error', function () {
+                img.remove();
+                wrap.textContent = initials(player.name);
+            });
+            wrap.appendChild(img);
+            prepareFace(wrap, img);
+        } else {
+            wrap.textContent = player ? initials(player.name) : '';
+        }
+        return wrap;
+    }
+
+    function initials(name) {
+        var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+        var letters = parts.slice(0, 2).map(function (part) {
+            return part.charAt(0);
+        }).join('');
+        return letters.toUpperCase();
+    }
+
+    function numberLabel(player) {
+        return player && player.number !== null && player.number !== undefined ? '#' + player.number : '';
+    }
+
+    function fillRow(row, player) {
+        row.replaceChildren();
+        row.appendChild(face(player));
+        var name = document.createElement('span');
+        name.className = 'player-name';
+        name.textContent = player.name;
+        row.appendChild(name);
+        var number = document.createElement('span');
+        number.className = 'player-number';
+        number.textContent = numberLabel(player);
+        row.appendChild(number);
+    }
+
+    function pencilButton(player, onEdit) {
+        var button = document.createElement('button');
+        button.className = 'edit-match edit-player';
+        button.type = 'button';
+        button.setAttribute('aria-label', i18n.edit_player || 'Spieler ändern');
+        button.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4l10.5-10.5a1.5 1.5 0 0 0 0-2.1L16.6 5.5a1.5 1.5 0 0 0-2.1 0L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+        button.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            onEdit(player);
+        });
+        return button;
+    }
+
+    function renderList(host, query, onPick, onEdit) {
+        host.replaceChildren();
+        var found = squad.filter(function (player) {
+            return matches(player, query);
+        });
+        if (found.length === 0) {
+            var empty = document.createElement('p');
+            empty.className = 'club-empty';
+            empty.textContent = squad.length === 0 ? (i18n.players_failed || 'Spieler konnten nicht geladen werden.') : (i18n.no_player || 'Kein Spieler gefunden.');
+            host.appendChild(empty);
+            return;
+        }
+        found.forEach(function (player) {
+            var row = document.createElement(onPick ? 'button' : 'div');
+            row.className = 'player-row' + (onPick ? ' club-option' : '');
+            if (onPick) {
+                row.type = 'button';
+                row.setAttribute('role', 'option');
+                row.addEventListener('click', function () {
+                    onPick(player);
+                });
+            }
+            fillRow(row, player);
+            if (onEdit) {
+                row.appendChild(pencilButton(player, onEdit));
+            }
+            host.appendChild(row);
+        });
+    }
+
+    var search = document.getElementById('player-search');
+    var results = document.getElementById('player-results');
+    var dbPicker = document.getElementById('player-db-picker');
+    var dbTrigger = document.getElementById('player-db-trigger');
+    var playerForm = document.getElementById('player-add');
+    var playerIdField = document.getElementById('player-id');
+    var playerNameField = document.getElementById('player-name');
+    var playerNumberField = document.getElementById('player-number');
+    var playerPhotoField = document.getElementById('player-photo');
+    var playerSave = document.getElementById('player-save');
+    var playerCancel = document.getElementById('player-cancel');
+    var playerPhotoFace = document.getElementById('player-photo-face');
+    var playerPhotoText = document.getElementById('player-photo-text');
+    var playerPhotoPreview = '';
+    var playerAddPanel = document.getElementById('player-add-panel');
+    var playerDbAdd = document.getElementById('player-db-add');
+    var playerPanelOpen = Boolean(playerAddPanel && playerAddPanel.classList.contains('is-open'));
+    var playerPanelTimer = 0;
+    var playerReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function finishPlayerPanelClose(event) {
+        if (playerPanelOpen || !playerAddPanel) {
+            return;
+        }
+        if (event && (event.target !== playerAddPanel || (event.propertyName !== 'max-height' && event.propertyName !== 'opacity'))) {
+            return;
+        }
+        playerAddPanel.hidden = true;
+        playerAddPanel.removeEventListener('transitionend', finishPlayerPanelClose);
+        window.clearTimeout(playerPanelTimer);
+    }
+
+    function setPlayerPanel(open) {
+        if (!playerAddPanel || open === playerPanelOpen) {
+            return;
+        }
+        playerPanelOpen = open;
+        playerAddPanel.removeEventListener('transitionend', finishPlayerPanelClose);
+        window.clearTimeout(playerPanelTimer);
+        if (open) {
+            playerAddPanel.hidden = false;
+            window.requestAnimationFrame(function () {
+                playerAddPanel.classList.add('is-open');
+            });
+            if (playerDbAdd) {
+                playerDbAdd.hidden = true;
+            }
+            return;
+        }
+        playerAddPanel.classList.remove('is-open');
+        if (playerReduceMotion) {
+            playerAddPanel.hidden = true;
+            return;
+        }
+        playerAddPanel.addEventListener('transitionend', finishPlayerPanelClose);
+        playerPanelTimer = window.setTimeout(function () {
+            finishPlayerPanelClose();
+        }, 420);
+    }
+
+    function setPlayerEdit(player, openPanel) {
+        if (!playerForm || !playerIdField || !playerNameField || !playerNumberField || !playerPhotoField || !playerSave) {
+            return;
+        }
+        var editing = Boolean(player);
+        playerForm.classList.toggle('is-editing', editing);
+        playerIdField.value = editing ? String(player.id || '') : '';
+        playerNameField.value = editing ? String(player.name || '') : '';
+        playerNumberField.value = editing && player.number !== null && player.number !== undefined ? String(player.number) : '';
+        playerPhotoField.value = '';
+        playerPhotoField.required = !editing;
+        playerPhotoField.setAttribute('aria-label', editing ? (i18n.upload_new_file || 'Neue Datei hochladen') : (i18n.choose_photo || 'Foto wählen'));
+        playerSave.textContent = editing ? (i18n.player_save || 'Spieler speichern') : (i18n.player_add || 'Spieler hinzufügen');
+        if (playerPhotoText) {
+            playerPhotoText.textContent = '';
+        }
+        var playerPhotoBtn = document.getElementById('player-photo-btn');
+        if (playerPhotoBtn) {
+            playerPhotoBtn.textContent = editing ? (i18n.upload_new_file || 'Neue Datei hochladen') : (i18n.choose_photo || 'Foto wählen');
+        }
+        if (playerCancel) {
+            playerCancel.hidden = false;
+        }
+        if (playerPhotoPreview) {
+            URL.revokeObjectURL(playerPhotoPreview);
+            playerPhotoPreview = '';
+        }
+        if (playerPhotoFace) {
+            playerPhotoFace.replaceChildren();
+            if (editing) {
+                playerPhotoFace.appendChild(face(player));
+                playerPhotoFace.hidden = false;
+            } else {
+                playerPhotoFace.hidden = true;
+            }
+        }
+        if (openPanel !== false) {
+            setPlayerPanel(true);
+            playerNameField.focus();
+            playerForm.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    }
+
+    function updateAddOffer() {
+        if (!playerDbAdd || !search) {
+            return;
+        }
+        if (playerPanelOpen) {
+            playerDbAdd.hidden = true;
+            return;
+        }
+        playerDbAdd.hidden = playerPanelOpen;
+    }
+
+    function closePlayerForm() {
+        setPlayerEdit(null, false);
+        if (playerCancel) {
+            playerCancel.hidden = true;
+        }
+        setPlayerPanel(false);
+        updateAddOffer();
+    }
+
+    if (playerCancel) {
+        playerCancel.addEventListener('click', function () {
+            closePlayerForm();
+        });
+    }
+    if (playerPhotoField && playerPhotoFace) {
+        playerPhotoField.addEventListener('change', function () {
+            var file = playerPhotoField.files && playerPhotoField.files[0];
+            if (!file) {
+                return;
+            }
+            if (playerPhotoPreview) {
+                URL.revokeObjectURL(playerPhotoPreview);
+            }
+            playerPhotoPreview = URL.createObjectURL(file);
+            var img = document.createElement('img');
+            img.src = playerPhotoPreview;
+            img.alt = '';
+            var wrap = document.createElement('span');
+            wrap.className = 'player-face';
+            wrap.appendChild(img);
+            playerPhotoFace.replaceChildren(wrap);
+            playerPhotoFace.hidden = false;
+            if (playerPhotoText) {
+                playerPhotoText.textContent = file.name;
+            }
+            var playerPhotoBtn = document.getElementById('player-photo-btn');
+            if (playerPhotoBtn) {
+                playerPhotoBtn.textContent = i18n.upload_new_file || 'Neue Datei hochladen';
+            }
+            playerPhotoField.setAttribute('aria-label', i18n.upload_new_file || 'Neue Datei hochladen');
+        });
+    }
+    if (playerIdField && playerIdField.value) {
+        playerPhotoField.required = false;
+        if (playerSave) {
+            playerSave.textContent = i18n.player_save || 'Spieler speichern';
+        }
+        if (playerCancel) {
+            playerCancel.hidden = false;
+        }
+        playerPanelOpen = true;
+        if (playerAddPanel) {
+            playerAddPanel.hidden = false;
+            playerAddPanel.classList.add('is-open');
+        }
+        var editing = squad.find(function (player) {
+            return String(player.id) === String(playerIdField.value);
+        });
+        if (editing) {
+            setPlayerEdit(editing, false);
+        }
+    } else if (playerAddPanel && playerAddPanel.classList.contains('is-open')) {
+        if (playerCancel) {
+            playerCancel.hidden = false;
+        }
+    }
+
+    if (search && results && dbPicker) {
+        var dbOpen = false;
+        var dbCloseTimer = 0;
+        var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        function finishDbClose(event) {
+            if (dbOpen) {
+                return;
+            }
+            if (event && (event.target !== results || (event.propertyName !== 'max-height' && event.propertyName !== 'opacity'))) {
+                return;
+            }
+            results.hidden = true;
+            results.removeEventListener('transitionend', finishDbClose);
+            window.clearTimeout(dbCloseTimer);
+        }
+
+        function setDbOpen(open) {
+            if (open === dbOpen) {
+                return;
+            }
+            dbOpen = open;
+            results.removeEventListener('transitionend', finishDbClose);
+            window.clearTimeout(dbCloseTimer);
+            search.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) {
+                results.hidden = false;
+                results.scrollTop = 0;
+                window.requestAnimationFrame(function () {
+                    dbPicker.classList.add('is-open');
+                });
+                return;
+            }
+            dbPicker.classList.remove('is-open');
+            updateAddOffer();
+            if (reduceMotion) {
+                results.hidden = true;
+                return;
+            }
+            results.addEventListener('transitionend', finishDbClose);
+            dbCloseTimer = window.setTimeout(function () {
+                finishDbClose();
+            }, 420);
+        }
+
+        function startPlayerEdit(player) {
+            setPlayerEdit(player);
+            search.value = '';
+            setDbOpen(false);
+            if (playerDbAdd) {
+                playerDbAdd.hidden = true;
+            }
+        }
+
+        function syncDb() {
+            renderList(results, search.value, null, startPlayerEdit);
+            var query = String(search.value || '').trim();
+            var found = squad.filter(function (player) {
+                return matches(player, query);
+            });
+            if (!playerPanelOpen && ((query !== '' && found.length === 0) || squad.length === 0)) {
+                var addInList = document.createElement('button');
+                addInList.className = 'btn btn-quiet player-db-add-inline';
+                addInList.type = 'button';
+                addInList.textContent = i18n.add_player || 'Neuer Spieler hinzufügen';
+                addInList.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openNewPlayer();
+                });
+                results.appendChild(addInList);
+            }
+            setDbOpen(true);
+            updateAddOffer();
+        }
+
+        function openNewPlayer() {
+            var query = String(search.value || '').trim();
+            var numberQuery = query.replace(/^#/, '').trim();
+            setDbOpen(false);
+            setPlayerEdit(null);
+            if (/^\d+$/.test(numberQuery)) {
+                playerNumberField.value = numberQuery;
+                playerNumberField.focus();
+            } else if (query !== '') {
+                playerNameField.value = query;
+            }
+        }
+
+        if (dbTrigger) {
+            dbTrigger.addEventListener('click', function (event) {
+                if (dbOpen && event.target === search) {
+                    return;
+                }
+                if (dbOpen) {
+                    setDbOpen(false);
+                    return;
+                }
+                syncDb();
+                search.focus();
+            });
+        }
+        search.addEventListener('input', syncDb);
+        search.addEventListener('focus', function () {
+            if (!dbOpen) {
+                syncDb();
+            }
+        });
+        search.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                search.value = '';
+                setDbOpen(false);
+                search.blur();
+                updateAddOffer();
+            }
+        });
+        document.addEventListener('click', function (event) {
+            if (dbOpen && !dbPicker.contains(event.target)) {
+                setDbOpen(false);
+            }
+        });
+        if (playerDbAdd) {
+            playerDbAdd.addEventListener('click', openNewPlayer);
+        }
+    }
+
+    var pickers = Array.prototype.slice.call(document.querySelectorAll('[data-player-picker]'));
+    var openPicker = null;
+
+    function closePicker(picker) {
+        if (!picker) {
+            return;
+        }
+        picker.classList.remove('is-open');
+        var query = picker.querySelector('.club-query');
+        var menu = picker.querySelector('.club-menu');
+        if (query) {
+            var typed = query.readOnly ? '' : query.value.trim();
+            query.setAttribute('aria-expanded', 'false');
+            query.readOnly = true;
+            query.placeholder = picker.dataset.placeholder || i18n.search_player || 'Spieler suchen';
+            if (typed !== '' && typed !== (picker.dataset.name || '')) {
+                picker.dataset.name = typed;
+                var faceHost = picker.querySelector('.player-face-slot');
+                var number = picker.querySelector('.player-number');
+                if (faceHost) {
+                    faceHost.replaceChildren();
+                    faceHost.hidden = true;
+                }
+                if (number) {
+                    number.textContent = '';
+                }
+            }
+            query.value = picker.dataset.name || '';
+            query.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (menu) {
+            menu.hidden = true;
+        }
+        if (openPicker === picker) {
+            openPicker = null;
+        }
+    }
+
+    function paintTrigger(picker, player) {
+        var faceHost = picker.querySelector('.player-face-slot');
+        var number = picker.querySelector('.player-number');
+        var query = picker.querySelector('.club-query');
+        if (faceHost) {
+            faceHost.replaceChildren();
+            if (player) {
+                faceHost.appendChild(face(player));
+                faceHost.hidden = false;
+            } else {
+                faceHost.hidden = true;
+            }
+        }
+        if (number) {
+            number.textContent = player ? numberLabel(player) : '';
+        }
+        if (query && player) {
+            query.value = player.name;
+            query.size = Math.max(player.name.length, 8);
+        }
+        picker.dataset.name = player ? player.name : (query ? query.value : '');
+    }
+
+    function open(picker) {
+        if (openPicker && openPicker !== picker) {
+            closePicker(openPicker);
+        }
+        var query = picker.querySelector('.club-query');
+        var menu = picker.querySelector('.club-menu');
+        picker.classList.add('is-open');
+        openPicker = picker;
+        if (menu) {
+            menu.hidden = false;
+            renderList(menu, '', function (player) {
+                paintTrigger(picker, player);
+                query.dispatchEvent(new Event('input', { bubbles: true }));
+                closePicker(picker);
+            });
+        }
+        if (query) {
+            query.readOnly = false;
+            query.value = '';
+            query.size = 8;
+            query.placeholder = i18n.search_player || 'Spieler suchen';
+            query.setAttribute('aria-expanded', 'true');
+            query.focus();
+        }
+    }
+
+    pickers.forEach(function (picker) {
+        var query = picker.querySelector('.club-query');
+        var trigger = picker.querySelector('.club-trigger');
+        var menu = picker.querySelector('.club-menu');
+        if (!query || !trigger || !menu) {
+            return;
+        }
+        trigger.addEventListener('click', function () {
+            if (!picker.classList.contains('is-open')) {
+                open(picker);
+            }
+        });
+        query.addEventListener('input', function () {
+            if (!picker.classList.contains('is-open')) {
+                return;
+            }
+            renderList(menu, query.value, function (player) {
+                paintTrigger(picker, player);
+                query.dispatchEvent(new Event('input', { bubbles: true }));
+                closePicker(picker);
+            });
+        });
+        query.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                closePicker(picker);
+            }
+        });
+    });
+
+    document.addEventListener('click', function (event) {
+        if (openPicker && !openPicker.contains(event.target)) {
+            closePicker(openPicker);
+        }
+    });
+
+    document.querySelectorAll('.player-face img').forEach(function (img) {
+        if (img.parentElement) {
+            prepareFace(img.parentElement, img);
+        }
+    });
+})();

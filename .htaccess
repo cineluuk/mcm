@@ -1,0 +1,47 @@
+Options -Indexes
+DirectoryIndex index.php
+AddType application/manifest+json .webmanifest
+AddType font/woff2 .woff2
+AddType font/woff .woff
+AddType font/ttf .ttf
+AddType font/otf .otf
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType text/javascript "access plus 7 days"
+    ExpiresByType image/png "access plus 7 days"
+    ExpiresByType image/webp "access plus 7 days"
+    ExpiresByType image/x-icon "access plus 7 days"
+    ExpiresByType image/vnd.microsoft.icon "access plus 7 days"
+</IfModule>
+<IfModule mod_setenvif.c>
+    SetEnvIf Request_URI "^/uploads/processed/" MCM_GALLERY_PHOTO
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "\.(css|js|png|webp|ico|woff2?)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
+    <FilesMatch "\.jpe?g$">
+        Header set Cache-Control "public, max-age=604800" env=!MCM_GALLERY_PHOTO
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "^\.">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^vps/ - [F,L]
+    RewriteRule ^sql/ - [F,L]
+    RewriteRule ^data/ - [F,L]
+    RewriteRule ^config(\.local)?\.php$ - [F,L]
+    RewriteRule ^local-router\.php$ - [F,L]
+    RewriteRule ^(auth|db|ui|clubs)\.php$ - [F,L]
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^uploads/processed/([A-Za-z0-9._-]+\.jpe?g)$ gallery-photo.php?f=$1 [L,NC]
+</IfModule>
