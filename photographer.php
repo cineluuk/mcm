@@ -30,8 +30,8 @@ function photographer_access(array $user): array
 
     return [
         t('server') => '179.237.65.218',
-        t('port') => '21',
         t('secure') => t('off'),
+        t('port') => '21',
         t('username') => (string) $account['ftp_user'],
         t('password') => (string) $account['ftp_pass'],
         t('folder') => t('folder_value'),
@@ -39,14 +39,47 @@ function photographer_access(array $user): array
     ];
 }
 
+function photographer_access_groups(array $user): array
+{
+    $access = photographer_access($user);
+    if (isset($access[t('note')])) {
+        return [
+            [
+                'title' => t('destination_settings'),
+                'rows' => $access,
+            ],
+        ];
+    }
+
+    return [
+        [
+            'title' => t('destination_settings'),
+            'rows' => [
+                t('server') => $access[t('server')],
+                t('secure') => $access[t('secure')],
+                t('port') => $access[t('port')],
+            ],
+        ],
+        [
+            'title' => t('directory_settings'),
+            'rows' => [
+                t('username') => $access[t('username')],
+                t('password') => $access[t('password')],
+                t('folder') => $access[t('folder')],
+                t('file_format') => $access[t('file_format')],
+            ],
+        ],
+    ];
+}
+
 function photographer_pdf(array $user): string
 {
     $club = trim((string) ($user['club'] ?? ''));
 
-    return photographer_pdf_build($club, photographer_access($user), photographer_crest_file($club));
+    return photographer_pdf_build($club, photographer_access_groups($user), photographer_crest_file($club));
 }
 
-function photographer_pdf_build(string $club, array $access, ?string $crestFile): string
+function photographer_pdf_build(string $club, array $groups, ?string $crestFile): string
 {
     $images = [];
     $logo = photographer_pdf_image(__DIR__ . '/assets/mcm-logo.png');
@@ -80,43 +113,62 @@ function photographer_pdf_build(string $club, array $access, ?string $crestFile)
         $commands[] = photographer_pdf_text_at($initials, $centerX + 18 + ($crestSize / 2), $headerY - 8, 18, true, '0.55 0.42 0', 'center');
     }
 
-    $titleY = 668.0;
-    $commands[] = photographer_pdf_text_at(t('photographer_access'), $centerX, $titleY, 22, true, photographer_pdf_title_color(), 'center');
-    $commands[] = photographer_pdf_text_at('Matchday Content Manager', $centerX, $titleY - 28, 14, false, '0.28 0.28 0.28', 'center');
+    $titleY = 672.0;
+    $titleSize = 22;
+    $titleColor = photographer_pdf_title_color();
+    $commands[] = photographer_pdf_text_at(t('photographer_access'), $centerX, $titleY, $titleSize, true, $titleColor, 'center');
     if ($club !== '') {
-        $clubLine = '(' . $club . ')';
-        $clubSize = photographer_pdf_width($clubLine, 13, true) > 480 ? 11 : 13;
-        $commands[] = photographer_pdf_text_at($clubLine, $centerX, $titleY - 50, $clubSize, true, photographer_pdf_club_color($club), 'center');
+        $clubSize = round($titleSize * 1.15, 1);
+        while ($clubSize > 16.1 && photographer_pdf_width($club, $clubSize, true) > 520) {
+            $clubSize = round($clubSize - 0.5, 1);
+        }
+        $commands[] = photographer_pdf_text_at($club, $centerX, $titleY - 34, $clubSize, true, photographer_pdf_club_color($club), 'center');
     }
 
-    $rows = [];
-    foreach ($access as $label => $value) {
-        $rows[] = [(string) $label, (string) $value];
-    }
     $rowH = 44.0;
+    $titleH = 28.0;
     $cardX = 54.0;
     $cardW = 487.0;
-    $padTop = 28.0;
+    $padTop = 22.0;
     $padBottom = 14.0;
     $lastRow = 34.0;
-    $cardH = $padTop + $padBottom + $lastRow + (max(0, count($rows) - 1) * $rowH);
-    $cardTop = 572.0;
+    $rowCount = 0;
+    $titleCount = 0;
+    foreach ($groups as $group) {
+        $titleCount += 1;
+        $rowCount += count($group['rows'] ?? []);
+    }
+    $cardH = $padTop + $padBottom + $lastRow + (max(0, $rowCount - 1) * $rowH) + ($titleCount * $titleH);
+    $cardTop = 568.0;
     $cardY = $cardTop - $cardH;
     $commands[] = photographer_pdf_round_rect($cardX, $cardY, $cardW, $cardH, 16, '0.965 0.965 0.965', '0.86 0.86 0.86');
 
     $textX = $cardX + 22;
     $y = $cardTop - $padTop - 8;
-    foreach ($rows as $index => $row) {
-        if ($index > 0) {
+    $drawnRows = 0;
+    foreach ($groups as $groupIndex => $group) {
+        if ($groupIndex > 0) {
             $lineY = $y + 26;
             $commands[] = '0.86 0.86 0.86 RG';
             $commands[] = '0.6 w';
             $commands[] = sprintf('%.2f %.2f m %.2f %.2f l S', $cardX + 16, $lineY, $cardX + $cardW - 16, $lineY);
         }
-        $commands[] = photographer_pdf_text_at($row[0], $textX, $y + 14, 10, false, '0.42 0.42 0.42', 'left');
-        $valueSize = photographer_pdf_width($row[1], 13, true) > ($cardW - 44) ? 11 : 13;
-        $commands[] = photographer_pdf_text_at($row[1], $textX, $y - 4, $valueSize, true, '0.08 0.08 0.08', 'left');
-        $y -= $rowH;
+        $title = (string) ($group['title'] ?? '');
+        $commands[] = photographer_pdf_text_at($title, $textX, $y + 10, 12, true, '0.18 0.18 0.18', 'left');
+        $y -= $titleH;
+        foreach (($group['rows'] ?? []) as $label => $value) {
+            if ($drawnRows > 0) {
+                $lineY = $y + 26;
+                $commands[] = '0.86 0.86 0.86 RG';
+                $commands[] = '0.6 w';
+                $commands[] = sprintf('%.2f %.2f m %.2f %.2f l S', $cardX + 16, $lineY, $cardX + $cardW - 16, $lineY);
+            }
+            $commands[] = photographer_pdf_text_at((string) $label, $textX, $y + 14, 10, false, '0.42 0.42 0.42', 'left');
+            $valueSize = photographer_pdf_width((string) $value, 13, true) > ($cardW - 44) ? 11 : 13;
+            $commands[] = photographer_pdf_text_at((string) $value, $textX, $y - 4, $valueSize, true, '0.08 0.08 0.08', 'left');
+            $y -= $rowH;
+            $drawnRows += 1;
+        }
     }
 
     return photographer_pdf_document(implode("\n", $commands), $images);
@@ -291,7 +343,7 @@ function photographer_pdf_round_rect(float $x, float $y, float $w, float $h, flo
     return $fill . " rg\n" . $stroke . " RG\n1 w\n" . $path . " B";
 }
 
-function photographer_pdf_text_at(string $text, float $x, float $y, int $size, bool $bold, string $color, string $align): string
+function photographer_pdf_text_at(string $text, float $x, float $y, float $size, bool $bold, string $color, string $align): string
 {
     $encoded = photographer_pdf_text($text);
     $width = photographer_pdf_width($text, $size, $bold);
@@ -302,10 +354,10 @@ function photographer_pdf_text_at(string $text, float $x, float $y, int $size, b
     }
     $font = $bold ? 'F2' : 'F1';
 
-    return sprintf('BT %s rg /%s %d Tf %.2f %.2f Td (%s) Tj ET', $color, $font, $size, $x, $y, $encoded);
+    return sprintf('BT %s rg /%s %.2f Tf %.2f %.2f Td (%s) Tj ET', $color, $font, $size, $x, $y, $encoded);
 }
 
-function photographer_pdf_width(string $text, int $size, bool $bold): float
+function photographer_pdf_width(string $text, float $size, bool $bold): float
 {
     $encoded = iconv('UTF-8', 'Windows-1252//TRANSLIT', $text);
     if ($encoded === false) {

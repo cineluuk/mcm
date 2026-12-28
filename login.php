@@ -7,6 +7,18 @@ require_once __DIR__ . '/clubs.php';
 
 mcm_session_start();
 
+if (isset($_GET['persist'])) {
+    $pick = strtolower((string) ($_GET['lang'] ?? ''));
+    if (in_array($pick, mcm_allowed_langs(), true)) {
+        $_SESSION['lang'] = $pick;
+        $_SESSION['lang_manual'] = true;
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    echo '{"ok":true}';
+    exit;
+}
+
 if (current_user() !== null) {
     header('Location: /', true, 302);
     exit;
@@ -36,16 +48,44 @@ $loginHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
 $loginHost = (string) preg_replace('/:\d+$/', '', $loginHost);
 $localLogin = $loginHost === '127.0.0.1' || $loginHost === 'localhost';
 
+$loginLocked = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password = (string) ($_POST['password'] ?? '');
     $token = (string) ($_POST['cf-turnstile-response'] ?? '');
 
-    if (turnstile_ok($token) && attempt_login($password, $selectedClub)) {
+    if (login_is_blocked($selectedClub)) {
+        $loginLocked = true;
+        $error = true;
+    } elseif (turnstile_ok($token) && attempt_login($password, $selectedClub)) {
+        login_clear_failures($selectedClub);
         header('Location: /', true, 302);
         exit;
+    } else {
+        login_record_failure($selectedClub);
+        $error = true;
     }
 
-    $error = true;
+    if ($selectedClub !== '') {
+        apply_club_language($selectedClub);
+    }
+}
+
+$loginPack = [];
+foreach (mcm_allowed_langs() as $code) {
+    $loginPack[$code] = [
+        'html' => ['de' => 'de-CH', 'it' => 'it-CH', 'fr' => 'fr-CH', 'en' => 'en'][$code],
+        'login' => i18n_catalog()['login'][$code],
+        'password' => i18n_catalog()['password'][$code],
+        'club' => i18n_catalog()['club'][$code],
+        'choose_club' => i18n_catalog()['choose_club'][$code],
+        'search_club' => i18n_catalog()['search_club'][$code],
+        'no_club' => i18n_catalog()['no_club'][$code],
+        'login_error' => i18n_catalog()['login_error'][$code],
+        'login_locked' => i18n_catalog()['login_locked'][$code],
+        'login_legal' => i18n_catalog()['login_legal'][$code],
+        'privacy_link' => i18n_catalog()['privacy_link'][$code],
+        'terms_link' => i18n_catalog()['terms_link'][$code],
+    ];
 }
 ?>
 <!doctype html>
@@ -60,13 +100,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <style>html,body{background:#070707;color:#f7f7f7;color-scheme:dark}</style>
     <title><?= h(t('login')) ?> · Matchday Content Manager</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-    <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" as="script">
-    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
+    <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <?= favicon_tags() ?>
-    <link rel="stylesheet" href="/css/app.css?v=264">
+    <link rel="stylesheet" href="/css/fonts.css?v=1">
+    <link rel="stylesheet" href="/css/app.css?v=360">
+    <link rel="preload" as="image" href="/assets/mcm-logo.webp?v=8">
+    <?php if ($selectedLogo !== ''): ?>
+    <link rel="preload" as="image" href="<?= h($selectedLogo) ?>">
+    <?php endif; ?>
     <?php if (!$localLogin): ?>
     <script>
     window.mcmTurnstileReady = function () {
@@ -95,14 +136,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 <?= i18n_script() ?>
+<script>window.MCM_LOGIN_I18N=<?= json_encode($loginPack, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
 <?= liquid_gradient_tags($selectedClub !== '' ? swiss_team_color($selectedClub) : null) ?>
 <div class="login-wrap">
-    <div class="login-brand<?= $selectedClub !== '' ? ' is-paired' : '' ?>" id="login-brand">
-        <img class="logo logo-hero" src="/assets/mcm-logo.png?v=5" alt="Matchday Content Manager">
+    <div class="login-brand" id="login-brand">
+        <img class="logo logo-hero" src="/assets/mcm-logo.webp?v=8" alt="Matchday Content Manager">
         <span class="brand-rule" aria-hidden="true"></span>
         <span class="club-slot">
             <p class="brand-name" id="brand-name">Matchday<br>Content<br>Manager</p>
-            <img class="club-pick" id="club-logo" alt=""<?= $selectedClub !== '' ? ' src="' . h($selectedLogo) . '"' : '' ?>>
+            <img class="club-pick" id="club-logo" alt="" width="104" height="104"<?= $selectedClub !== '' ? ' src="' . h($selectedLogo) . '"' : '' ?>>
         </span>
     </div>
     <div class="login-main">
@@ -121,7 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div class="club-league"><?= h($league) ?></div>
                         <?php foreach ($leagueTeams as $team): ?>
                             <button class="club-option<?= $selectedClub === (string) $team['name'] ? ' is-selected' : '' ?>" type="button" role="option" data-name="<?= h((string) $team['name']) ?>" data-logo="<?= h((string) $team['logo']) ?>" data-color="<?= h((string) ($team['color'] ?? '')) ?>" data-lang="<?= h(strtolower((string) ($team['language'] ?? 'de'))) ?>"<?= $selectedClub === (string) $team['name'] ? ' aria-selected="true"' : '' ?>>
-                                <img data-club-icon="<?= h(club_icon_url((string) $team['slug'], 64)) ?>" alt="" width="22" height="22">
+                                <img data-club-icon="<?= h(club_icon_url((string) $team['slug'], 128)) ?>" alt="" width="22" height="22">
                                 <span><?= h((string) $team['name']) ?></span>
                             </button>
                         <?php endforeach; ?>
@@ -236,10 +278,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <?php if ($error): ?>
-            <p class="form-error"><?= h(t('login_error')) ?><a href="mailto:contact@cineluuk.ch">contact@cineluuk.ch</a>.</p>
+            <p class="form-error"<?= $loginLocked ? ' data-locked="1"' : '' ?>><?= $loginLocked ? h(t('login_locked')) : h(t('login_error')) . '<a href="mailto:contact@cineluuk.ch">contact@cineluuk.ch</a>.' ?></p>
         <?php endif; ?>
         <button class="btn" type="submit"><?= h(t('login')) ?></button>
     </form>
+    <p class="login-legal"><?= h(t('login_legal')) ?></p>
+    <?php render_legal_links(); ?>
     </div>
     <p class="by-cineluuk">
         <span>BY</span>
@@ -270,24 +314,113 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     function hydrateClubIcons(root) {
-        (root || document).querySelectorAll('img[data-club-icon]').forEach(function (img) {
+        if (menu.hidden) {
+            return;
+        }
+        var box = menu.getBoundingClientRect();
+        if (box.height < 1) {
+            return;
+        }
+        (root || menu).querySelectorAll('img[data-club-icon]').forEach(function (img) {
+            if (img.getAttribute('src')) {
+                return;
+            }
+            var option = img.closest('.club-option');
+            if (option && option.hidden) {
+                return;
+            }
+            var rect = img.getBoundingClientRect();
+            if (rect.bottom < box.top - 120 || rect.top > box.bottom + 120) {
+                return;
+            }
             var src = img.getAttribute('data-club-icon');
-            if (src && img.getAttribute('src') !== src) {
+            if (src) {
                 img.src = src;
             }
         });
     }
 
-    function preloadClubIcons() {
-        hydrateClubIcons(menu);
+    function preloadClubLogo(src) {
+        if (!src) {
+            return;
+        }
+        var probe = new Image();
+        probe.src = src;
     }
 
-    if (document.readyState === 'complete') {
-        (window.requestIdleCallback || function (fn) { window.setTimeout(fn, 1); })(preloadClubIcons);
-    } else {
-        window.addEventListener('load', function () {
-            (window.requestIdleCallback || function (fn) { window.setTimeout(fn, 1); })(preloadClubIcons);
-        });
+    var loginPack = window.MCM_LOGIN_I18N || {};
+
+    function applyLoginLang(lang) {
+        var pack = loginPack[lang];
+        if (!pack) {
+            return;
+        }
+        window.MCM_LANG = lang;
+        window.MCM_I18N = window.MCM_I18N || {};
+        window.MCM_I18N.choose_club = pack.choose_club;
+        window.MCM_I18N.search_club = pack.search_club;
+        window.MCM_I18N.no_club = pack.no_club;
+        i18n = window.MCM_I18N;
+        document.documentElement.lang = pack.html;
+        document.title = pack.login + ' · Matchday Content Manager';
+        search.setAttribute('aria-label', pack.club);
+        if (menuOpen) {
+            search.placeholder = pack.search_club;
+        } else if (field.value === '') {
+            search.placeholder = pack.choose_club;
+        }
+        if (empty) {
+            empty.textContent = pack.no_club;
+        }
+        var password = document.getElementById('password');
+        if (password) {
+            password.placeholder = pack.password;
+            password.setAttribute('aria-label', pack.password);
+        }
+        var submit = form ? form.querySelector('button[type="submit"]') : null;
+        if (submit) {
+            submit.textContent = pack.login;
+        }
+        var legal = document.querySelector('.login-legal');
+        if (legal && pack.login_legal) {
+            legal.textContent = pack.login_legal;
+        }
+        var links = document.querySelector('.legal-links');
+        if (links) {
+            var anchors = links.querySelectorAll('a');
+            if (anchors[0] && pack.privacy_link) {
+                anchors[0].textContent = pack.privacy_link;
+            }
+            if (anchors[1] && pack.terms_link) {
+                anchors[1].textContent = pack.terms_link;
+            }
+        }
+        var error = document.querySelector('.form-error');
+        if (error) {
+            var mail = error.querySelector('a');
+            if (error.getAttribute('data-locked') === '1') {
+                error.textContent = pack.login_locked;
+            } else {
+                error.textContent = pack.login_error;
+                if (mail) {
+                    error.appendChild(mail);
+                }
+                error.appendChild(document.createTextNode('.'));
+            }
+        }
+    }
+
+    function persistLoginLang(lang, club) {
+        var url = '/login.php?persist=1&lang=' + encodeURIComponent(lang);
+        if (club) {
+            url += '&club=' + encodeURIComponent(club);
+        }
+        if (window.fetch) {
+            window.fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(function () {});
+        }
+        if (window.history && history.replaceState) {
+            history.replaceState(null, '', '/login.php?lang=' + encodeURIComponent(lang) + (club ? '&club=' + encodeURIComponent(club) : ''));
+        }
     }
 
     function showClosedValue() {
@@ -332,13 +465,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         menu.removeEventListener('transitionend', finishClose);
         window.clearTimeout(closeTimer);
         if (open) {
-            hydrateClubIcons(menu);
             menu.hidden = false;
             menu.scrollTop = 0;
             showSearchValue();
             window.requestAnimationFrame(function () {
                 picker.classList.add('is-open');
+                hydrateClubIcons(menu);
                 search.focus();
+                window.setTimeout(function () {
+                    if (menuOpen) {
+                        hydrateClubIcons(menu);
+                    }
+                }, 380);
             });
             return;
         }
@@ -355,6 +493,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (menu && search) {
         menu.addEventListener('scroll', function () {
             menu.classList.toggle('is-scrolled', menu.scrollTop > 2);
+            hydrateClubIcons(menu);
         });
     }
 
@@ -383,6 +522,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (empty) {
             empty.hidden = any;
         }
+        hydrateClubIcons(menu);
     }
 
     function buttonInk(hex) {
@@ -518,62 +658,153 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         document.body.style.setProperty('--icon-filter-hover', ink === '#ffffff' ? 'none' : 'invert(1)');
     }
 
-    function showClubLogo(name, src) {
-        var current = logo.getAttribute('src') || '';
-        var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        logo.alt = name;
-        showClubLogo.next = src;
-        if (reduce) {
-            logo.src = src;
-            brand.classList.add('is-paired');
-            return;
+    function fontsReady() {
+        if (!document.fonts || document.fonts.status === 'loaded' || !document.fonts.ready) {
+            return Promise.resolve();
         }
-        if (!brand.classList.contains('is-paired') || current === '' || current === src) {
-            logo.src = src;
-            requestAnimationFrame(function () {
-                requestAnimationFrame(function () {
-                    brand.classList.add('is-paired');
-                });
-            });
-            return;
-        }
-        if (showClubLogo.busy) {
-            return;
-        }
-        showClubLogo.busy = true;
-        brand.classList.add('is-fast');
-        brand.classList.add('is-swapping');
-        var timer = 0;
-        var reveal = function (event) {
-            if (event && (event.target !== logo || event.propertyName !== 'transform')) {
+        return Promise.race([
+            document.fonts.ready,
+            new Promise(function (resolve) {
+                window.setTimeout(resolve, 240);
+            })
+        ]);
+    }
+
+    function preloadLogo(src) {
+        return new Promise(function (resolve) {
+            if (!src) {
+                resolve();
                 return;
             }
-            logo.removeEventListener('transitionend', reveal);
-            clearTimeout(timer);
-            logo.src = showClubLogo.next;
-            brand.classList.remove('is-swapping');
-            var done = function (endEvent) {
-                if (endEvent && (endEvent.target !== logo || endEvent.propertyName !== 'transform')) {
+            var probe = new Image();
+            var settled = false;
+            var done = function () {
+                if (settled) {
                     return;
                 }
-                logo.removeEventListener('transitionend', done);
-                clearTimeout(timer);
-                brand.classList.remove('is-fast');
-                showClubLogo.busy = false;
+                settled = true;
+                resolve();
             };
-            logo.addEventListener('transitionend', done);
-            timer = setTimeout(done, 280);
-        };
-        logo.addEventListener('transitionend', reveal);
-        timer = setTimeout(reveal, 280);
+            probe.onload = done;
+            probe.onerror = done;
+            probe.src = src;
+            if (probe.complete) {
+                done();
+            }
+            window.setTimeout(done, 1400);
+        });
+    }
+
+    function applyLogo(src) {
+        if (src && logo.getAttribute('src') !== src) {
+            logo.src = src;
+        }
+        logo.hidden = !src;
+        if (src && typeof logo.decode === 'function') {
+            return Promise.race([
+                logo.decode().catch(function () {}),
+                new Promise(function (resolve) {
+                    window.setTimeout(resolve, 400);
+                })
+            ]);
+        }
+        return Promise.resolve();
+    }
+
+    function loadLogo(src) {
+        return preloadLogo(src).then(function () {
+            return applyLogo(src);
+        });
+    }
+
+    function afterTransform(node, wait) {
+        return new Promise(function (resolve) {
+            var timer = window.setTimeout(finish, wait);
+            function finish(event) {
+                if (event && (event.target !== node || event.propertyName !== 'transform')) {
+                    return;
+                }
+                node.removeEventListener('transitionend', finish);
+                window.clearTimeout(timer);
+                resolve();
+            }
+            node.addEventListener('transitionend', finish);
+        });
+    }
+
+    function showClubLogo(name, src) {
+        logo.alt = name;
+        showClubLogo.pending = { name: name, src: src };
+        pumpClubLogo();
+    }
+
+    function pumpClubLogo() {
+        if (showClubLogo.busy || !showClubLogo.pending) {
+            return;
+        }
+        var job = showClubLogo.pending;
+        showClubLogo.pending = null;
+        showClubLogo.busy = true;
+        var current = logo.getAttribute('src') || '';
+        var paired = brand.classList.contains('is-paired');
+        var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var work;
+        if (paired && current === job.src) {
+            work = Promise.resolve();
+        } else if (reduce) {
+            work = loadLogo(job.src).then(function () {
+                brand.classList.remove('is-waiting', 'is-fast', 'is-swapping');
+                brand.classList.add('is-paired');
+            });
+        } else if (!paired || current === '') {
+            brand.classList.add('is-waiting');
+            brand.classList.remove('is-paired', 'is-fast', 'is-swapping');
+            work = fontsReady().then(function () {
+                return loadLogo(job.src);
+            }).then(function () {
+                void brand.offsetWidth;
+                brand.classList.remove('is-waiting');
+                return new Promise(function (resolve) {
+                    window.requestAnimationFrame(function () {
+                        brand.classList.add('is-paired');
+                        resolve();
+                    });
+                });
+            }).then(function () {
+                return afterTransform(logo, 1200);
+            });
+        } else {
+            work = preloadLogo(job.src).then(function () {
+                brand.classList.add('is-fast', 'is-swapping');
+                return afterTransform(logo, 480);
+            }).then(function () {
+                return applyLogo(job.src);
+            }).then(function () {
+                brand.classList.remove('is-swapping');
+                return afterTransform(logo, 480);
+            }).then(function () {
+                brand.classList.remove('is-fast');
+            });
+        }
+        work.catch(function () {
+            brand.classList.remove('is-waiting', 'is-fast', 'is-swapping');
+            if (job.src) {
+                logo.src = job.src;
+            }
+            brand.classList.add('is-paired');
+        }).then(function () {
+            showClubLogo.busy = false;
+            pumpClubLogo();
+        });
     }
 
     function choose(name, src, color, lang) {
         var nextLang = String(lang || '').toLowerCase();
-        if (nextLang && nextLang !== String(window.MCM_LANG || 'en')) {
-            window.location.href = '/login.php?lang=' + encodeURIComponent(nextLang) + '&club=' + encodeURIComponent(name);
-            return;
+        if (nextLang) {
+            applyLoginLang(nextLang);
         }
+        persistLoginLang(nextLang || String(window.MCM_LANG || 'en'), name);
+        preloadClubLogo(src);
         field.value = name;
         applyClubColor(color);
         triggerLogo.hidden = false;
@@ -629,6 +860,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         choose(option.getAttribute('data-name'), option.getAttribute('data-logo'), option.getAttribute('data-color'), option.getAttribute('data-lang'));
     });
+
+    menu.addEventListener('pointerenter', function (event) {
+        var option = event.target.closest('.club-option');
+        if (option) {
+            preloadClubLogo(option.getAttribute('data-logo'));
+        }
+    }, true);
 
     document.addEventListener('click', function (event) {
         if (!picker.contains(event.target)) {
@@ -702,14 +940,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         logo.hidden = false;
         logo.alt = field.value;
         logo.src = triggerLogo.getAttribute('src');
-        brand.classList.add('is-paired');
         var selected = menu.querySelector('.club-option.is-selected');
         if (selected) {
             applyClubColor(selected.getAttribute('data-color'));
         }
+        showClubLogo(field.value, triggerLogo.getAttribute('src'));
     }
 })();
 document.addEventListener('touchstart', function () {}, { passive: true });
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js?v=3');
+}
 </script>
 </body>
 </html>

@@ -17,14 +17,37 @@ function mcm_session_start(): void
         || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 
+    $lifetime = 60 * 60 * 24 * 90;
+    ini_set('session.gc_maxlifetime', (string) $lifetime);
     session_set_cookie_params([
-        'lifetime' => 0,
+        'lifetime' => $lifetime,
         'path' => '/',
         'secure' => $https,
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
     session_start();
+    mcm_refresh_session_cookie($lifetime, $https);
+}
+
+function mcm_refresh_session_cookie(int $lifetime, bool $https): void
+{
+    if (!ini_get('session.use_cookies') || session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    $params = session_get_cookie_params();
+    $cookie = [
+        'expires' => time() + $lifetime,
+        'path' => $params['path'] !== '' ? $params['path'] : '/',
+        'secure' => $https,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ];
+    if ($params['domain'] !== '') {
+        $cookie['domain'] = $params['domain'];
+    }
+    setcookie(session_name(), session_id(), $cookie);
 }
 
 function current_user_reset(): void
@@ -176,7 +199,7 @@ function require_login(): array
     return $user;
 }
 
-function turnstile_ok(string $token): bool
+function turnstile_ok(string $token, ?string $secret = null, ?string $action = null, ?array $hostnames = null): bool
 {
     $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
     $host = (string) preg_replace('/:\d+$/', '', $host);
@@ -185,8 +208,8 @@ function turnstile_ok(string $token): bool
     }
 
     $token = trim($token);
-    $secret = trim((string) (mcm_config()['turnstile_secret'] ?? ''));
-    if ($token === '' || $secret === '' || !function_exists('curl_init')) {
+    $secret = trim((string) ($secret ?? (mcm_config()['turnstile_secret'] ?? '')));
+    if ($token === '' || $secret === '' || strlen($token) > 2048 || !function_exists('curl_init')) {
         return false;
     }
 
@@ -195,15 +218,20 @@ function turnstile_ok(string $token): bool
         return false;
     }
 
+    $fields = [
+        'secret' => $secret,
+        'response' => $token,
+    ];
+    $remoteIp = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if ($remoteIp !== '') {
+        $fields['remoteip'] = $remoteIp;
+    }
+
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST => true,
         CURLOPT_TIMEOUT => 10,
-        CURLOPT_POSTFIELDS => http_build_query([
-            'secret' => $secret,
-            'response' => $token,
-            'remoteip' => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
-        ]),
+        CURLOPT_POSTFIELDS => http_build_query($fields),
     ]);
     $body = curl_exec($ch);
     if (!is_string($body)) {
@@ -211,8 +239,22 @@ function turnstile_ok(string $token): bool
     }
 
     $json = json_decode($body, true);
+    if (!is_array($json) || ($json['success'] ?? false) !== true) {
+        return false;
+    }
 
-    return is_array($json) && ($json['success'] ?? false) === true;
+    if ($action !== null && (string) ($json['action'] ?? '') !== $action) {
+        return false;
+    }
+
+    if (is_array($hostnames) && $hostnames !== []) {
+        $got = strtolower((string) ($json['hostname'] ?? ''));
+        if (!in_array($got, $hostnames, true)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function attempt_login(string $password, string $club): bool
@@ -294,70 +336,62 @@ function attempt_login(string $password, string $club): bool
     return true;
 }
 
-function ensure_club_test_passwords(): array
+function login_client_ip(): string
 {
-    require_once __DIR__ . '/clubs.php';
-    $pdo = db();
-    $hash = password_hash('test', PASSWORD_DEFAULT);
-    $users = $pdo->query(
-        "SELECT id, club
-         FROM mcm_users
-         WHERE role <> 'admin'"
-    )->fetchAll();
-    $byClub = [];
-    foreach ($users as $user) {
-        $key = club_ref((string) ($user['club'] ?? ''));
-        if ($key !== '' && !isset($byClub[$key])) {
-            $byClub[$key] = (int) $user['id'];
-        }
-    }
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
 
-    $update = $pdo->prepare('UPDATE mcm_users SET password_hash = :hash, is_active = 1 WHERE id = :id');
-    $insert = $pdo->prepare(
-        'INSERT INTO mcm_users (username, email, password_hash, role, is_active, club)
-         VALUES (:username, NULL, :hash, \'social\', 1, :club)'
+    return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : 'unknown';
+}
+
+function login_attempt_key(string $club): string
+{
+    $team = swiss_team($club);
+    $slug = $team !== null ? club_slug((string) $team['name']) : club_slug($club);
+
+    return $slug !== '' ? $slug : 'unknown';
+}
+
+function login_is_blocked(string $club): bool
+{
+    mcm_ensure_login_attempts(db());
+    $stmt = db()->prepare(
+        'SELECT COUNT(*) FROM mcm_login_attempts
+         WHERE ip = :ip AND club_slug = :club AND attempted_at >= :since'
     );
-    $exists = $pdo->prepare('SELECT id FROM mcm_users WHERE username = :username LIMIT 1');
+    $stmt->execute([
+        'ip' => login_client_ip(),
+        'club' => login_attempt_key($club),
+        'since' => gmdate('Y-m-d H:i:s', time() - 15 * 60),
+    ]);
 
-    $updated = 0;
-    $created = 0;
-    foreach (swiss_teams() as $team) {
-        $slug = (string) ($team['slug'] ?? '');
-        $name = (string) ($team['name'] ?? '');
-        if ($slug === '' || $name === '') {
-            continue;
-        }
-        if (isset($byClub[$slug])) {
-            $update->execute([
-                'hash' => $hash,
-                'id' => $byClub[$slug],
-            ]);
-            $updated++;
-            continue;
-        }
+    return (int) $stmt->fetchColumn() >= 8;
+}
 
-        $username = $slug;
-        $suffix = 2;
-        while (true) {
-            $exists->execute(['username' => $username]);
-            if ($exists->fetch() === false) {
-                break;
-            }
-            $username = $slug . '-' . $suffix;
-            $suffix++;
-        }
-        $insert->execute([
-            'username' => $username,
-            'hash' => $hash,
-            'club' => $name,
-        ]);
-        $created++;
-    }
+function login_record_failure(string $club): void
+{
+    mcm_ensure_login_attempts(db());
+    $stmt = db()->prepare(
+        'INSERT INTO mcm_login_attempts (ip, club_slug, attempted_at)
+         VALUES (:ip, :club, :attempted_at)'
+    );
+    $stmt->execute([
+        'ip' => login_client_ip(),
+        'club' => login_attempt_key($club),
+        'attempted_at' => gmdate('Y-m-d H:i:s'),
+    ]);
+}
 
-    return [
-        'updated' => $updated,
-        'created' => $created,
-    ];
+function login_clear_failures(string $club): void
+{
+    mcm_ensure_login_attempts(db());
+    $stmt = db()->prepare(
+        'DELETE FROM mcm_login_attempts
+         WHERE ip = :ip AND club_slug = :club'
+    );
+    $stmt->execute([
+        'ip' => login_client_ip(),
+        'club' => login_attempt_key($club),
+    ]);
 }
 
 function csrf_token(): string

@@ -33,6 +33,10 @@ function saveGraphic(canvas, filename) {
         if (!button) {
             return;
         }
+        if (typeof window.mcmSaveResult === 'function') {
+            window.mcmSaveResult(button, ok);
+            return;
+        }
         var note = button.nextElementSibling;
         if (note && note.classList.contains('form-note')) {
             note.remove();
@@ -46,7 +50,7 @@ function saveGraphic(canvas, filename) {
         window.clearTimeout(saveResetTimer);
         saveResetTimer = window.setTimeout(function () {
             restoreSaveButton(button);
-        }, 2600);
+        }, 4000);
     }
 
     function markSaved() {

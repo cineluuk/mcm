@@ -47,7 +47,9 @@ function favicon_tags(): string
     <link rel="apple-touch-icon" sizes="167x167" href="/assets/favicon/icon-167.png?v=6">
     <link rel="apple-touch-icon" sizes="152x152" href="/assets/favicon/icon-152.png?v=6">
     <link rel="apple-touch-icon" sizes="120x120" href="/assets/favicon/icon-120.png?v=6">
-    <link rel="manifest" href="/site.webmanifest?v=7">
+    <link rel="manifest" href="/site.webmanifest?v=8">
+    <meta name="apple-mobile-web-app-title" content="MCM">
+    <meta name="application-name" content="MCM">
     <meta name="msapplication-TileColor" content="#070707">
     <meta name="msapplication-TileImage" content="/assets/favicon/icon-144.png?v=6">
 HTML
@@ -60,7 +62,7 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     $htmlLang = ['de' => 'de-CH', 'it' => 'it-CH', 'fr' => 'fr-CH', 'en' => 'en'][$lang];
     $safe = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
     $icons = favicon_tags();
-    $fontHref = htmlspecialchars($graphicFonts ? graphic_google_fonts_href() : 'https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap', ENT_QUOTES, 'UTF-8');
+    unset($graphicFonts);
     echo <<<HTML
 <!doctype html>
 <html lang="{$htmlLang}">
@@ -75,12 +77,9 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <title>{$safe}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-    <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" as="script">
-    <link href="{$fontHref}" rel="stylesheet">
-    <link rel="stylesheet" href="/css/app.css?v=264">
+    <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/css/fonts.css?v=1">
+    <link rel="stylesheet" href="/css/app.css?v=360">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
@@ -107,9 +106,13 @@ function liquid_gradient_tags(?string $hex): string
         'color5' => $colors['color5'],
     ];
 
-    return '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>'
-        . '<script>window.cineluukGradient=' . json_encode($config, JSON_UNESCAPED_SLASHES) . ';</script>'
-        . '<script src="/liquid-gradient.js?v=13"></script>';
+    return '<script>window.cineluukGradient=' . json_encode($config, JSON_UNESCAPED_SLASHES) . ';</script>'
+        . '<script defer src="/js/load-gradient.js?v=1"></script>';
+}
+
+function mcm_logo_src(): string
+{
+    return '/assets/mcm-logo.webp?v=8';
 }
 
 function mcm_gradient_colors(?string $hex): array
@@ -287,7 +290,32 @@ document.querySelectorAll('.file-pick input[type="file"]').forEach(function (inp
 document.addEventListener('touchstart', function () {}, { passive: true });
 </script>
 HTML;
+    echo '<div class="modal confirm-modal" id="confirm-delete-modal" hidden>';
+    echo '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirm-delete-text">';
+    echo '<p id="confirm-delete-text"></p>';
+    echo '<div class="modal-actions">';
+    echo '<button class="btn btn-cancel" id="confirm-delete-cancel" type="button">' . h(t('cancel')) . '</button>';
+    echo '<button class="btn btn-danger" id="confirm-delete-ok" type="button">' . h(t('delete')) . '</button>';
+    echo '</div></div></div>';
+    echo '<script src="/js/save-feedback.js?v=9"></script>';
+    echo '<script src="/js/confirm-delete.js?v=3"></script>';
+    echo '<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js?v=3");}</script>';
     echo '</div></body></html>';
+}
+
+function render_photo_adjust(): void
+{
+    echo '<details class="photo-adjust">';
+    echo '<summary>' . h(t('photo_adjust')) . '</summary>';
+    echo '<div class="photo-adjust-body">';
+    echo '<p class="photo-adjust-hint">' . h(t('move_photo')) . '</p>';
+    echo '<label for="zoom">' . h(t('zoom')) . '</label>';
+    echo '<input id="zoom" type="range" min="100" max="250" value="100">';
+    echo '<label for="brightness">' . h(t('brightness')) . '</label>';
+    echo '<input id="brightness" type="range" min="40" max="160" value="100">';
+    echo '<label for="saturation">' . h(t('saturation')) . '</label>';
+    echo '<input id="saturation" type="range" min="0" max="200" value="100">';
+    echo '</div></details>';
 }
 
 function render_player_picker(string $id, string $placeholder): void
@@ -298,7 +326,9 @@ function render_player_picker(string $id, string $placeholder): void
     echo '<div class="club-trigger">';
     echo '<span class="player-face-slot" hidden></span>';
     echo '<input class="club-query" id="' . $safeId . '" type="text" maxlength="40" value="" placeholder="' . $safePlaceholder . '" autocomplete="off" spellcheck="false" aria-label="' . $safePlaceholder . '" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" readonly>';
+    echo '<span class="player-chosen-name" hidden></span>';
     echo '<span class="player-number"></span>';
+    echo '<button class="player-clear" type="button" hidden aria-label="' . h(t('clear_player')) . '"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path></svg></button>';
     echo '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"></path></svg>';
     echo '</div>';
     echo '<div class="club-menu" role="listbox" hidden></div>';
@@ -420,6 +450,16 @@ function gallery_photo_ttl(): int
     return 48 * 3600;
 }
 
+function gallery_visible_limit(): int
+{
+    return 48;
+}
+
+function gallery_eager_limit(): int
+{
+    return 6;
+}
+
 function gallery_photo_expired(string $path): bool
 {
     $mtime = @filemtime($path);
@@ -433,6 +473,10 @@ function delete_gallery_photo(string $name): void
     $path = __DIR__ . '/uploads/processed/' . $name;
     if (is_file($path)) {
         @unlink($path);
+    }
+    $thumb = gallery_thumb_file($name);
+    if (is_file($thumb)) {
+        @unlink($thumb);
     }
     if (!function_exists('db')) {
         return;
@@ -463,6 +507,13 @@ function purge_expired_gallery_photos(): void
     foreach ($images as $path) {
         if (is_file($path) && gallery_photo_expired($path)) {
             delete_gallery_photo(basename($path));
+        }
+    }
+    foreach (glob(__DIR__ . '/uploads/processed/.thumbs/*.jpg') ?: [] as $thumb) {
+        $name = basename($thumb);
+        $full = __DIR__ . '/uploads/processed/' . $name;
+        if (!is_file($full) || gallery_photo_expired($full)) {
+            @unlink($thumb);
         }
     }
 
@@ -569,6 +620,223 @@ function photo_club_slug(string $filename): ?string
     }
 
     return $match[1];
+}
+
+function gallery_photo_url(string $filename, bool $thumb = false): string
+{
+    $url = '/gallery-photo.php?f=' . rawurlencode(basename($filename));
+    if ($thumb) {
+        $url .= '&s=thumb&v=' . gallery_thumb_edge();
+    }
+
+    return $url;
+}
+
+function gallery_thumb_url(string $filename): string
+{
+    return gallery_photo_url($filename, true);
+}
+
+function gallery_photo_max_edge(): int
+{
+    return 2560;
+}
+
+function gallery_thumb_edge(): int
+{
+    return 1080;
+}
+
+function gallery_thumb_quality(): int
+{
+    return 82;
+}
+
+function gallery_thumb_file(string $filename): string
+{
+    return __DIR__ . '/uploads/processed/.thumbs/' . basename($filename);
+}
+
+function gallery_normalize_photo(string $path): void
+{
+    if (!is_file($path)) {
+        return;
+    }
+    $info = @getimagesize($path);
+    if (!is_array($info)) {
+        return;
+    }
+    $width = (int) ($info[0] ?? 0);
+    $height = (int) ($info[1] ?? 0);
+    $max = gallery_photo_max_edge();
+    if ($width < 1 || $height < 1 || ($width <= $max && $height <= $max)) {
+        return;
+    }
+
+    @ini_set('memory_limit', '512M');
+    $scale = min($max / $width, $max / $height);
+    $nextWidth = max(1, (int) round($width * $scale));
+    $nextHeight = max(1, (int) round($height * $scale));
+    $tmp = $path . '.norm.jpg';
+    $saved = false;
+
+    if (class_exists('Imagick')) {
+        try {
+            $image = new Imagick($path);
+            if (method_exists($image, 'autoOrient')) {
+                $image->autoOrient();
+            }
+            $image->thumbnailImage($nextWidth, $nextHeight, true);
+            $image->setImageFormat('jpeg');
+            $image->setImageCompressionQuality(88);
+            $saved = (bool) $image->writeImage($tmp);
+            $image->clear();
+        } catch (Throwable $e) {
+            $saved = false;
+        }
+    }
+
+    if (!$saved && function_exists('imagecreatefromjpeg')) {
+        $src = @imagecreatefromjpeg($path);
+        if ($src !== false) {
+            $dst = imagecreatetruecolor($nextWidth, $nextHeight);
+            if ($dst !== false) {
+                imagecopyresampled($dst, $src, 0, 0, 0, 0, $nextWidth, $nextHeight, $width, $height);
+                $saved = imagejpeg($dst, $tmp, 88);
+            }
+        }
+    }
+
+    if ($saved && is_file($tmp)) {
+        $keptMtime = @filemtime($path);
+        rename($tmp, $path);
+        if (is_int($keptMtime) && $keptMtime > 0) {
+            @touch($path, $keptMtime);
+        }
+        $thumb = gallery_thumb_file(basename($path));
+        if (is_file($thumb)) {
+            @unlink($thumb);
+        }
+        return;
+    }
+    if (is_file($tmp)) {
+        @unlink($tmp);
+    }
+}
+
+function gallery_ensure_thumb(string $path): ?string
+{
+    if (!is_file($path)) {
+        return null;
+    }
+    gallery_normalize_photo($path);
+    $thumb = gallery_thumb_file(basename($path));
+    $dir = dirname($thumb);
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        return null;
+    }
+    $info = @getimagesize($path);
+    if (!is_array($info)) {
+        return null;
+    }
+    $width = (int) ($info[0] ?? 0);
+    $height = (int) ($info[1] ?? 0);
+    if ($width < 1 || $height < 1) {
+        return null;
+    }
+    $edge = gallery_thumb_edge();
+    $needed = min($edge, max($width, $height));
+    $srcMtime = @filemtime($path);
+    $thumbMtime = is_file($thumb) ? @filemtime($thumb) : false;
+    $thumbInfo = is_file($thumb) ? @getimagesize($thumb) : false;
+    $thumbEdge = is_array($thumbInfo) ? max((int) ($thumbInfo[0] ?? 0), (int) ($thumbInfo[1] ?? 0)) : 0;
+    if (
+        $thumbMtime !== false
+        && $srcMtime !== false
+        && $thumbMtime >= $srcMtime
+        && filesize($thumb) > 0
+        && $thumbEdge >= $needed
+    ) {
+        return $thumb;
+    }
+
+    $scale = min(1, $edge / max($width, $height));
+    $nextWidth = max(1, (int) round($width * $scale));
+    $nextHeight = max(1, (int) round($height * $scale));
+    $tmp = $thumb . '.tmp.jpg';
+    $saved = false;
+    $quality = gallery_thumb_quality();
+
+    if (class_exists('Imagick')) {
+        try {
+            $image = new Imagick($path);
+            if (method_exists($image, 'autoOrient')) {
+                $image->autoOrient();
+            }
+            $image->thumbnailImage($nextWidth, $nextHeight, true);
+            $image->setImageFormat('jpeg');
+            $image->setImageCompressionQuality($quality);
+            $saved = (bool) $image->writeImage($tmp);
+            $image->clear();
+        } catch (Throwable $e) {
+            $saved = false;
+        }
+    }
+
+    if (!$saved && function_exists('imagecreatefromjpeg')) {
+        $src = @imagecreatefromjpeg($path);
+        if ($src !== false) {
+            $dst = imagecreatetruecolor($nextWidth, $nextHeight);
+            if ($dst !== false) {
+                imagecopyresampled($dst, $src, 0, 0, 0, 0, $nextWidth, $nextHeight, $width, $height);
+                $saved = imagejpeg($dst, $tmp, $quality);
+            }
+        }
+    }
+
+    if (!$saved || !is_file($tmp)) {
+        @unlink($tmp);
+        return null;
+    }
+    rename($tmp, $thumb);
+
+    return is_file($thumb) ? $thumb : null;
+}
+
+function user_can_view_gallery_photo(array $user, string $filename): bool
+{
+    $wanted = club_slug((string) ($user['club'] ?? ''));
+    if ($wanted === '') {
+        return false;
+    }
+
+    $fromName = photo_club_slug($filename);
+    if ($fromName !== null && $fromName === $wanted) {
+        return true;
+    }
+
+    try {
+        $stmt = db()->prepare(
+            'SELECT p.club, m.club AS match_club
+             FROM mcm_photos p
+             LEFT JOIN mcm_matches m ON m.id = p.match_id
+             WHERE p.filename = :filename
+             LIMIT 1'
+        );
+        $stmt->execute(['filename' => $filename]);
+        $row = $stmt->fetch();
+    } catch (Throwable $e) {
+        return false;
+    }
+
+    if ($row === false) {
+        return false;
+    }
+
+    $photoClub = club_slug((string) ($row['club'] ?? ''));
+    $matchClub = club_slug((string) ($row['match_club'] ?? ''));
+
+    return $photoClub === $wanted || $matchClub === $wanted;
 }
 
 function attach_photo_to_match(int $matchId, string $filename, ?string $clubSlug = null): void
@@ -679,7 +947,21 @@ function club_photos(array $user): array
         return filemtime($b) <=> filemtime($a);
     });
 
-    return $paths;
+    return array_slice($paths, 0, gallery_visible_limit());
+}
+
+function render_gallery_page_item(string $filename, int $index): void
+{
+    $eager = $index < gallery_eager_limit();
+    $thumb = gallery_thumb_url($filename);
+    echo '<span class="item is-pending" data-photo="' . h($filename) . '">';
+    echo '<span class="gallery-spin" aria-hidden="true"></span>';
+    if ($eager) {
+        echo '<img src="' . h($thumb) . '" alt="" decoding="async" loading="eager"' . ($index < 2 ? ' fetchpriority="high"' : '') . '>';
+    } else {
+        echo '<img data-src="' . h($thumb) . '" alt="" decoding="async" loading="lazy">';
+    }
+    echo '</span>';
 }
 
 function photos_for_match(int $matchId, string $kickoff, array $user): array
@@ -735,6 +1017,102 @@ function photo_in_list(array $images, ?string $photo): bool
     return false;
 }
 
+function phone_photo_kind(string $path): string
+{
+    $handle = @fopen($path, 'rb');
+    $head = is_resource($handle) ? (string) fread($handle, 32) : '';
+    if (is_resource($handle)) {
+        fclose($handle);
+    }
+    if (str_starts_with($head, "\xFF\xD8\xFF")) {
+        return 'jpeg';
+    }
+    if (str_starts_with($head, "\x89PNG\r\n\x1A\n")) {
+        return 'png';
+    }
+    if (str_starts_with($head, 'RIFF') && str_contains(substr($head, 0, 16), 'WEBP')) {
+        return 'webp';
+    }
+    if (str_starts_with($head, 'GIF87a') || str_starts_with($head, 'GIF89a')) {
+        return 'gif';
+    }
+    if (strlen($head) >= 12 && substr($head, 4, 4) === 'ftyp') {
+        $brand = strtolower(substr($head, 8, 4));
+        if (in_array($brand, ['heic', 'heif', 'mif1', 'msf1', 'heix', 'hevc', 'miaf'], true)) {
+            return 'heic';
+        }
+    }
+
+    $info = @getimagesize($path);
+    if (!is_array($info)) {
+        return '';
+    }
+
+    return match ((int) ($info[2] ?? 0)) {
+        IMAGETYPE_JPEG => 'jpeg',
+        IMAGETYPE_PNG => 'png',
+        IMAGETYPE_WEBP => 'webp',
+        IMAGETYPE_GIF => 'gif',
+        default => '',
+    };
+}
+
+function phone_photo_orient_image($image, int $orientation)
+{
+    if ($orientation === 2) {
+        imageflip($image, IMG_FLIP_HORIZONTAL);
+    } elseif ($orientation === 3) {
+        $image = imagerotate($image, 180, 0) ?: $image;
+    } elseif ($orientation === 4) {
+        imageflip($image, IMG_FLIP_VERTICAL);
+    } elseif ($orientation === 5) {
+        imageflip($image, IMG_FLIP_HORIZONTAL);
+        $image = imagerotate($image, 270, 0) ?: $image;
+    } elseif ($orientation === 6) {
+        $image = imagerotate($image, 270, 0) ?: $image;
+    } elseif ($orientation === 7) {
+        imageflip($image, IMG_FLIP_HORIZONTAL);
+        $image = imagerotate($image, 90, 0) ?: $image;
+    } elseif ($orientation === 8) {
+        $image = imagerotate($image, 90, 0) ?: $image;
+    }
+
+    return $image;
+}
+
+function phone_photo_write_jpeg($image, string $target): bool
+{
+    if ($image === false) {
+        return false;
+    }
+    return imagejpeg($image, $target, 90);
+}
+
+function phone_photo_from_imagick(string $tmp, string $target): bool
+{
+    if (!class_exists('Imagick')) {
+        return false;
+    }
+    try {
+        $image = new Imagick();
+        $image->readImage($tmp);
+        if (method_exists($image, 'autoOrient')) {
+            $image->autoOrient();
+        } elseif (method_exists($image, 'autoOrientImage')) {
+            $image->autoOrientImage();
+        }
+        $image->setImageFormat('jpeg');
+        $image->setImageCompressionQuality(90);
+        $image->stripImage();
+        $saved = $image->writeImage($target);
+        $image->clear();
+
+        return (bool) $saved;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
 function receive_phone_photo(?string $clubSlug = null): array
 {
     if (!isset($_FILES['photo'])) {
@@ -742,30 +1120,62 @@ function receive_phone_photo(?string $clubSlug = null): array
     }
 
     $file = $_FILES['photo'];
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_NO_FILE) {
         return ['error' => t('photo_choose')];
     }
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+    if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+        return ['error' => t('upload_fail')];
+    }
+    if ($error !== UPLOAD_ERR_OK) {
         return ['error' => t('upload_fail')];
     }
 
-    $info = @getimagesize((string) $file['tmp_name']);
+    $tmp = (string) ($file['tmp_name'] ?? '');
+    if ($tmp === '' || !is_uploaded_file($tmp)) {
+        return ['error' => t('upload_fail')];
+    }
+
+    $dir = __DIR__ . '/uploads/processed';
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        return ['error' => t('upload_fail')];
+    }
+
     $prefix = $clubSlug !== null && $clubSlug !== '' ? $clubSlug . '__' : '';
-    $name = $prefix . 'PHONE_' . date('Ymd_His') . '.jpg';
-    $target = __DIR__ . '/uploads/processed/' . $name;
+    $name = $prefix . 'PHONE_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.jpg';
+    $target = $dir . '/' . $name;
+    $kind = phone_photo_kind($tmp);
     $saved = false;
 
-    if (is_array($info) && $info[2] === IMAGETYPE_JPEG) {
-        $saved = move_uploaded_file((string) $file['tmp_name'], $target);
-    } elseif (is_array($info) && $info[2] === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
-        $image = imagecreatefrompng((string) $file['tmp_name']);
-        if ($image !== false) {
-            $saved = imagejpeg($image, $target, 90);
-            imagedestroy($image);
+    if ($kind === 'jpeg') {
+        $saved = move_uploaded_file($tmp, $target);
+        if ($saved && function_exists('exif_read_data') && function_exists('imagecreatefromjpeg')) {
+            $exif = @exif_read_data($target);
+            $orientation = (int) ($exif['Orientation'] ?? 1);
+            if ($orientation >= 2 && $orientation <= 8) {
+                $image = @imagecreatefromjpeg($target);
+                if ($image !== false) {
+                    $saved = phone_photo_write_jpeg(phone_photo_orient_image($image, $orientation), $target);
+                }
+            }
         }
+    } elseif ($kind === 'png' && function_exists('imagecreatefrompng')) {
+        $saved = phone_photo_write_jpeg(@imagecreatefrompng($tmp), $target);
+    } elseif ($kind === 'webp' && function_exists('imagecreatefromwebp')) {
+        $saved = phone_photo_write_jpeg(@imagecreatefromwebp($tmp), $target);
+    } elseif ($kind === 'gif' && function_exists('imagecreatefromgif')) {
+        $saved = phone_photo_write_jpeg(@imagecreatefromgif($tmp), $target);
     }
 
     if (!$saved) {
+        $saved = phone_photo_from_imagick($tmp, $target);
+    }
+
+    if (!$saved) {
+        if (is_file($target)) {
+            unlink($target);
+        }
+
         return ['error' => t('jpg_png')];
     }
 
@@ -773,6 +1183,8 @@ function receive_phone_photo(?string $clubSlug = null): array
         require_once __DIR__ . '/lut.php';
         apply_club_lut($target, $clubSlug);
     }
+    gallery_normalize_photo($target);
+    gallery_ensure_thumb($target);
 
     return ['filename' => $name];
 }
@@ -796,24 +1208,80 @@ function graphic_template_file(string $slug, string $kind): ?string
     return __DIR__ . '/uploads/templates/' . $slug . '__' . $kind . '.jpg';
 }
 
-function graphic_template_url(string $slug, string $kind): ?string
+function graphic_default_template_file(string $kind): ?string
 {
-    $file = graphic_template_file($slug, $kind);
-    if ($file === null || !is_file($file)) {
+    if (!isset(graphic_template_kinds()[$kind])) {
         return null;
+    }
+
+    return __DIR__ . '/assets/templates/default__' . $kind . '.jpg';
+}
+
+function graphic_template_public_url(string $file): ?string
+{
+    if (!is_file($file)) {
+        return null;
+    }
+    $assets = __DIR__ . '/assets/templates/';
+    if (str_starts_with($file, $assets)) {
+        return '/assets/templates/' . rawurlencode(basename($file)) . '?v=' . filemtime($file);
     }
 
     return '/uploads/templates/' . rawurlencode(basename($file)) . '?v=' . filemtime($file);
 }
 
+function graphic_template_own_url(string $slug, string $kind): ?string
+{
+    $file = graphic_template_file($slug, $kind);
+    if ($file === null) {
+        return null;
+    }
+
+    return graphic_template_public_url($file);
+}
+
+function graphic_template_url(string $slug, string $kind): ?string
+{
+    $own = graphic_template_own_url($slug, $kind);
+    if ($own !== null) {
+        return $own;
+    }
+    $default = graphic_default_template_file($kind);
+
+    return $default === null ? null : graphic_template_public_url($default);
+}
+
+function graphic_template_ready(string $slug, string $kind): bool
+{
+    return graphic_template_url($slug, $kind) !== null;
+}
+
 function graphic_template_source_url(string $slug, string $kind): ?string
 {
     $file = graphic_template_source_file($slug, $kind);
-    if ($file === null || !is_file($file)) {
-        return graphic_template_url($slug, $kind);
+    if ($file !== null && is_file($file)) {
+        return graphic_template_public_url($file);
+    }
+    $own = graphic_template_own_url($slug, $kind);
+    if ($own !== null) {
+        return $own;
+    }
+    $defaultSource = graphic_default_template_source_file($kind);
+    if ($defaultSource !== null && is_file($defaultSource)) {
+        return graphic_template_public_url($defaultSource);
     }
 
-    return '/uploads/templates/' . rawurlencode(basename($file)) . '?v=' . filemtime($file);
+    return graphic_template_url($slug, $kind);
+}
+
+function graphic_template_own_source_url(string $slug, string $kind): ?string
+{
+    $file = graphic_template_source_file($slug, $kind);
+    if ($file !== null && is_file($file)) {
+        return graphic_template_public_url($file);
+    }
+
+    return graphic_template_own_url($slug, $kind);
 }
 
 function graphic_text_fonts(): array
@@ -846,19 +1314,6 @@ function graphic_text_fonts(): array
         'Arial' => 'Arial',
         'Georgia' => 'Georgia',
     ];
-}
-
-function graphic_google_fonts_href(): string
-{
-    $families = [];
-    foreach (graphic_text_fonts() as $name) {
-        if ($name === 'Arial' || $name === 'Georgia') {
-            continue;
-        }
-        $families[] = 'family=' . str_replace(' ', '+', $name);
-    }
-
-    return 'https://fonts.googleapis.com/css2?' . implode('&', $families) . '&display=swap';
 }
 
 function graphic_custom_font_exts(): array
@@ -986,6 +1441,158 @@ function save_graphic_custom_font(string $slug, string $kind): array
     return ['ok' => true, 'saved' => true];
 }
 
+function graphic_number_mark_file(string $slug): ?string
+{
+    $file = __DIR__ . '/uploads/templates/' . $slug . '__number.png';
+
+    return is_file($file) ? $file : null;
+}
+
+function graphic_number_mark_url(string $slug): ?string
+{
+    $file = graphic_number_mark_file($slug);
+    if ($file === null) {
+        return null;
+    }
+
+    return '/uploads/templates/' . rawurlencode(basename($file)) . '?v=' . filemtime($file);
+}
+
+function delete_graphic_number_mark(string $slug): array
+{
+    $file = graphic_number_mark_file($slug);
+    if ($file !== null && !unlink($file)) {
+        return ['error' => t('number_mark_fail')];
+    }
+
+    return ['ok' => true];
+}
+
+function save_graphic_number_mark(string $slug): array
+{
+    $file = $_FILES['number_mark'] ?? null;
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return ['error' => t('number_mark_fail')];
+    }
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        return ['error' => t('number_mark_fail')];
+    }
+    $size = (int) ($file['size'] ?? 0);
+    if ($size < 16 || $size > 2 * 1024 * 1024) {
+        return ['error' => t('number_mark_too_big')];
+    }
+    $tmp = (string) ($file['tmp_name'] ?? '');
+    $info = @getimagesize($tmp);
+    $image = false;
+    if (is_array($info) && $info[2] === IMAGETYPE_JPEG && function_exists('imagecreatefromjpeg')) {
+        $image = imagecreatefromjpeg($tmp);
+    } elseif (is_array($info) && $info[2] === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
+        $image = imagecreatefrompng($tmp);
+    } elseif (is_array($info) && defined('IMAGETYPE_WEBP') && $info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) {
+        $image = imagecreatefromwebp($tmp);
+    }
+    if ($image === false) {
+        return ['error' => t('jpg_png')];
+    }
+    $width = imagesx($image);
+    $height = imagesy($image);
+    if ($width < 8 || $height < 8 || $width > 2048 || $height > 2048) {
+        imagedestroy($image);
+        return ['error' => t('number_mark_too_big')];
+    }
+    $dir = __DIR__ . '/uploads/templates';
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        imagedestroy($image);
+        return ['error' => t('number_mark_fail')];
+    }
+    imagealphablending($image, true);
+    imagesavealpha($image, true);
+    $target = $dir . '/' . $slug . '__number.png';
+    $stored = imagepng($image, $target);
+    imagedestroy($image);
+    if (!$stored) {
+        return ['error' => t('number_mark_fail')];
+    }
+
+    return ['ok' => true, 'url' => graphic_number_mark_url($slug)];
+}
+
+function graphic_captain_mark_file(string $slug): ?string
+{
+    $file = __DIR__ . '/uploads/templates/' . $slug . '__captain.png';
+
+    return is_file($file) ? $file : null;
+}
+
+function graphic_captain_mark_url(string $slug): ?string
+{
+    $file = graphic_captain_mark_file($slug);
+    if ($file === null) {
+        return null;
+    }
+
+    return '/uploads/templates/' . rawurlencode(basename($file)) . '?v=' . filemtime($file);
+}
+
+function delete_graphic_captain_mark(string $slug): array
+{
+    $file = graphic_captain_mark_file($slug);
+    if ($file !== null && !unlink($file)) {
+        return ['error' => t('captain_mark_fail')];
+    }
+
+    return ['ok' => true];
+}
+
+function save_graphic_captain_mark(string $slug): array
+{
+    $file = $_FILES['captain_mark'] ?? null;
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return ['error' => t('captain_mark_fail')];
+    }
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        return ['error' => t('captain_mark_fail')];
+    }
+    $size = (int) ($file['size'] ?? 0);
+    if ($size < 16 || $size > 2 * 1024 * 1024) {
+        return ['error' => t('captain_mark_too_big')];
+    }
+    $tmp = (string) ($file['tmp_name'] ?? '');
+    $info = @getimagesize($tmp);
+    $image = false;
+    if (is_array($info) && $info[2] === IMAGETYPE_JPEG && function_exists('imagecreatefromjpeg')) {
+        $image = imagecreatefromjpeg($tmp);
+    } elseif (is_array($info) && $info[2] === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
+        $image = imagecreatefrompng($tmp);
+    } elseif (is_array($info) && defined('IMAGETYPE_WEBP') && $info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) {
+        $image = imagecreatefromwebp($tmp);
+    }
+    if ($image === false) {
+        return ['error' => t('jpg_png')];
+    }
+    $width = imagesx($image);
+    $height = imagesy($image);
+    if ($width < 8 || $height < 8 || $width > 2048 || $height > 2048) {
+        imagedestroy($image);
+        return ['error' => t('captain_mark_too_big')];
+    }
+    $dir = __DIR__ . '/uploads/templates';
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        imagedestroy($image);
+        return ['error' => t('captain_mark_fail')];
+    }
+    imagealphablending($image, true);
+    imagesavealpha($image, true);
+    $target = $dir . '/' . $slug . '__captain.png';
+    $stored = imagepng($image, $target);
+    imagedestroy($image);
+    if (!$stored) {
+        return ['error' => t('captain_mark_fail')];
+    }
+
+    return ['ok' => true, 'url' => graphic_captain_mark_url($slug)];
+}
+
 function graphic_template_ratios(): array
 {
     return [
@@ -1008,6 +1615,9 @@ function graphic_template_ratio_key(string $slug, string $kind, ?array $saved = 
 
     $file = graphic_template_file($slug, $kind);
     if ($file === null || !is_file($file)) {
+        $file = graphic_default_template_file($kind);
+    }
+    if ($file === null || !is_file($file)) {
         return '9:16';
     }
 
@@ -1026,13 +1636,52 @@ function graphic_template_ratio_key(string $slug, string $kind, ?array $saved = 
     return $best;
 }
 
-function graphic_text_style_defaults(string $kind): array
+function graphic_legacy_default_size(string $kind): int
 {
     $sizes = [
         'lineup' => 48,
         'goal' => 72,
         'pause' => 96,
         'final' => 96,
+    ];
+
+    return $sizes[$kind] ?? 48;
+}
+
+function graphic_default_text_color(?string $slug = null): string
+{
+    if ($slug === null || $slug === '') {
+        return '#f5c400';
+    }
+    require_once __DIR__ . '/clubs.php';
+    $color = swiss_team_color($slug);
+    if ($color === null) {
+        return '#f5c400';
+    }
+
+    return strtolower($color);
+}
+
+function graphic_upgrade_legacy_look(array $style, string $kind, string $slug): array
+{
+    $defaults = graphic_text_style_defaults($kind, $slug);
+    if (strtolower((string) ($style['color'] ?? '')) === '#f5c400') {
+        $style['color'] = $defaults['color'];
+    }
+    if ((int) ($style['size'] ?? 0) === graphic_legacy_default_size($kind)) {
+        $style['size'] = (int) $defaults['size'];
+    }
+
+    return $style;
+}
+
+function graphic_text_style_defaults(string $kind, ?string $slug = null): array
+{
+    $sizes = [
+        'lineup' => 108,
+        'goal' => 108,
+        'pause' => 108,
+        'final' => 108,
     ];
 
     $places = [
@@ -1046,8 +1695,8 @@ function graphic_text_style_defaults(string $kind): array
     $style = [
         'font' => 'Bebas Neue',
         'fontKey' => 'Bebas Neue',
-        'color' => '#f5c400',
-        'size' => $sizes[$kind] ?? 48,
+        'color' => graphic_default_text_color($slug),
+        'size' => $sizes[$kind] ?? 64,
         'x' => $place[0],
         'y' => $place[1],
         'ratio' => '9:16',
@@ -1060,11 +1709,14 @@ function graphic_text_style_defaults(string $kind): array
     if ($kind === 'lineup') {
         $style['showNumber'] = false;
         $style['showHash'] = true;
+        $style['numberMark'] = 'hash';
         $style['differentSubs'] = false;
+        $style['lineupLayout'] = 'stack';
+        $style['subLineupLayout'] = 'stack';
         $style['parts'] = graphic_lineup_part_defaults($style);
     }
     if ($kind === 'goal' || $kind === 'pause' || $kind === 'final') {
-        $style['parts'] = graphic_goal_part_defaults($style);
+        $style['parts'] = graphic_goal_part_defaults($style, $kind);
     }
 
     return $style;
@@ -1072,17 +1724,20 @@ function graphic_text_style_defaults(string $kind): array
 
 function graphic_goal_part_keys(): array
 {
-    return ['score', 'scorer', 'minute'];
+    return ['title', 'score', 'scorer', 'minute'];
 }
 
 function graphic_lineup_part_keys(): array
 {
-    return ['number', 'name', 'captain', 'subNumber', 'subName', 'subCaptain'];
+    return ['title', 'number', 'name', 'captain', 'subNumber', 'subName', 'subCaptain'];
 }
 
 function graphic_style_part_keys(string $kind): array
 {
-    if ($kind === 'goal' || $kind === 'pause' || $kind === 'final') {
+    if ($kind === 'pause' || $kind === 'final') {
+        return ['title', 'score', 'scorer', 'minute'];
+    }
+    if ($kind === 'goal') {
         return graphic_goal_part_keys();
     }
     if ($kind === 'lineup') {
@@ -1092,6 +1747,54 @@ function graphic_style_part_keys(string $kind): array
     return [];
 }
 
+function graphic_default_title_text(string $kind): string
+{
+    if ($kind === 'lineup') {
+        return t('lineup');
+    }
+    if ($kind === 'goal') {
+        return t('goal_title_default');
+    }
+    if ($kind === 'pause') {
+        return t('halftime');
+    }
+    if ($kind === 'final') {
+        return t('fulltime');
+    }
+
+    return '';
+}
+
+function graphic_title_part_defaults(array $base, string $kind): array
+{
+    $size = (int) ($base['size'] ?? 108);
+
+    return [
+        'font' => (string) ($base['fontKey'] ?? $base['font'] ?? 'Bebas Neue'),
+        'fontKey' => (string) ($base['fontKey'] ?? $base['font'] ?? 'Bebas Neue'),
+        'color' => (string) ($base['color'] ?? '#f5c400'),
+        'size' => $size,
+        'x' => 540,
+        'y' => 56,
+        'bold' => !empty($base['bold']),
+        'italic' => !empty($base['italic']),
+        'underline' => !empty($base['underline']),
+        'align' => 'center',
+        'uppercase' => false,
+        'text' => graphic_default_title_text($kind),
+    ];
+}
+
+function graphic_clean_title_text(string $value): string
+{
+    $text = trim((string) preg_replace('/\s+/u', ' ', $value));
+    if (function_exists('mb_substr')) {
+        return mb_substr($text, 0, 40);
+    }
+
+    return substr($text, 0, 40);
+}
+
 function graphic_kind_uses_score_parts(string $kind): bool
 {
     return $kind === 'goal' || $kind === 'pause' || $kind === 'final';
@@ -1099,7 +1802,7 @@ function graphic_kind_uses_score_parts(string $kind): bool
 
 function graphic_lineup_part_defaults(array $base): array
 {
-    $size = (int) ($base['size'] ?? 48);
+    $size = (int) ($base['size'] ?? 108);
     $x = (int) ($base['x'] ?? 0);
     $y = (int) ($base['y'] ?? 0);
     $shared = [
@@ -1119,6 +1822,7 @@ function graphic_lineup_part_defaults(array $base): array
     $subY = $y + (int) round($size * 1.15 * 11);
 
     return [
+        'title' => graphic_title_part_defaults($base, 'lineup'),
         'number' => $shared + ['x' => $x, 'y' => $y],
         'name' => $shared + ['x' => $nameX, 'y' => $y],
         'captain' => $shared + ['x' => $captainX, 'y' => $y, 'uppercase' => false],
@@ -1128,19 +1832,32 @@ function graphic_lineup_part_defaults(array $base): array
     ];
 }
 
-function graphic_goal_part_defaults(array $base): array
+function graphic_goal_part_defaults(array $base, string $kind = 'goal'): array
 {
-    $size = (int) ($base['size'] ?? 72);
+    $size = (int) ($base['size'] ?? 108);
     $gap = (int) round($size * 1.2);
     $parts = [];
-    foreach (graphic_goal_part_keys() as $index => $part) {
+    $keys = graphic_style_part_keys($kind);
+    if ($keys === []) {
+        $keys = graphic_goal_part_keys();
+    }
+    $scoreIndex = 0;
+    foreach ($keys as $part) {
+        $partSize = $size;
+        if ($part === 'title') {
+            $parts[$part] = graphic_title_part_defaults($base, $kind);
+            continue;
+        }
+        $partY = (int) ($base['y'] ?? 0);
+        $partY += $scoreIndex * $gap;
+        $scoreIndex += 1;
         $parts[$part] = [
             'font' => (string) ($base['fontKey'] ?? $base['font'] ?? 'Bebas Neue'),
             'fontKey' => (string) ($base['fontKey'] ?? $base['font'] ?? 'Bebas Neue'),
             'color' => (string) ($base['color'] ?? '#f5c400'),
-            'size' => $size,
+            'size' => $partSize,
             'x' => (int) ($base['x'] ?? 0),
-            'y' => (int) ($base['y'] ?? 0) + ($index * $gap),
+            'y' => $partY,
             'bold' => !empty($base['bold']),
             'italic' => !empty($base['italic']),
             'underline' => !empty($base['underline']),
@@ -1231,10 +1948,25 @@ function graphic_text_styles(string $slug): array
     return is_array($decoded) ? $decoded : [];
 }
 
+function graphic_default_text_styles(): array
+{
+    $file = __DIR__ . '/assets/templates/default__style.json';
+    if (!is_file($file)) {
+        return [];
+    }
+    $decoded = json_decode((string) file_get_contents($file), true);
+
+    return is_array($decoded) ? $decoded : [];
+}
+
 function graphic_text_style(string $slug, string $kind): array
 {
-    $style = graphic_text_style_defaults($kind);
+    $style = graphic_text_style_defaults($kind, $slug);
     $saved = graphic_text_styles($slug)[$kind] ?? null;
+    if (!is_array($saved)) {
+        $fallback = graphic_default_text_styles()[$kind] ?? null;
+        $saved = is_array($fallback) ? $fallback : null;
+    }
     if (!is_array($saved)) {
         $saved = null;
     } else {
@@ -1266,6 +1998,7 @@ function graphic_text_style(string $slug, string $kind): array
         if (array_key_exists('uppercase', $saved)) {
             $style['uppercase'] = !empty($saved['uppercase']);
         }
+        $style = graphic_upgrade_legacy_look($style, $kind, $slug);
     }
     $style['ratio'] = graphic_template_ratio_key($slug, $kind, $saved);
     $place = graphic_pixel_position($kind, $style['ratio'], $saved);
@@ -1275,7 +2008,10 @@ function graphic_text_style(string $slug, string $kind): array
     $style['imageX'] = null;
     $style['imageY'] = null;
     if (is_array($saved)) {
-        $zoom = (float) ($saved['imageZoom'] ?? 1);
+        $zoom = (float) ($saved['imageZoom'] ?? 1.0);
+        if (abs($zoom - 2.1) < 0.001) {
+            $zoom = 1.0;
+        }
         if ($zoom >= 0.05 && $zoom <= 4) {
             $style['imageZoom'] = $zoom;
         }
@@ -1285,21 +2021,43 @@ function graphic_text_style(string $slug, string $kind): array
         }
         if ($kind === 'lineup') {
             $style['showNumber'] = !empty($saved['showNumber']);
-            $style['showHash'] = !array_key_exists('showHash', $saved) || !empty($saved['showHash']);
+            $mark = (string) ($saved['numberMark'] ?? '');
+            if (!in_array($mark, ['hash', 'none', 'custom'], true)) {
+                $mark = (!array_key_exists('showHash', $saved) || !empty($saved['showHash'])) ? 'hash' : 'none';
+            }
+            $style['numberMark'] = $mark;
+            $style['showHash'] = $mark === 'hash';
             $style['differentSubs'] = !empty($saved['differentSubs']);
+            $layout = (string) ($saved['lineupLayout'] ?? 'stack');
+            $style['lineupLayout'] = $layout === 'inline' ? 'inline' : 'stack';
+            $subLayout = (string) ($saved['subLineupLayout'] ?? 'stack');
+            $style['subLineupLayout'] = $subLayout === 'inline' ? 'inline' : 'stack';
         }
     }
     if (graphic_style_part_keys($kind) !== []) {
-        $defaults = graphic_kind_uses_score_parts($kind) ? graphic_goal_part_defaults($style) : graphic_lineup_part_defaults($style);
+        $defaults = graphic_kind_uses_score_parts($kind) ? graphic_goal_part_defaults($style, $kind) : graphic_lineup_part_defaults($style);
         $savedParts = is_array($saved) && is_array($saved['parts'] ?? null) ? $saved['parts'] : [];
         $parts = [];
         foreach (graphic_style_part_keys($kind) as $part) {
+            $savedPart = is_array($savedParts[$part] ?? null) ? $savedParts[$part] : [];
             $parts[$part] = graphic_clean_part_style(
                 $slug,
                 $kind,
-                is_array($savedParts[$part] ?? null) ? $savedParts[$part] : [],
+                $savedPart,
                 $defaults[$part]
             );
+            if ($savedPart !== []) {
+                $parts[$part] = graphic_upgrade_legacy_look($parts[$part], $kind, $slug);
+            }
+            if ($part === 'title') {
+                $titleText = array_key_exists('text', $savedPart)
+                    ? graphic_clean_title_text((string) $savedPart['text'])
+                    : graphic_default_title_text($kind);
+                if ($kind === 'pause' && in_array($titleText, ['Halbzeitstand', 'Score à la mi-temps', 'Risultato intervallo', 'Half-time score'], true)) {
+                    $titleText = graphic_default_title_text($kind);
+                }
+                $parts[$part]['text'] = $titleText;
+            }
         }
         $style['parts'] = $parts;
         $lead = graphic_kind_uses_score_parts($kind) ? 'score' : 'name';
@@ -1311,6 +2069,16 @@ function graphic_text_style(string $slug, string $kind): array
         $style['y'] = $parts[$lead]['y'];
         if (isset($parts[$lead]['fontUrl'])) {
             $style['fontUrl'] = $parts[$lead]['fontUrl'];
+        }
+    }
+    if ($kind === 'lineup') {
+        $markUrl = graphic_captain_mark_url($slug);
+        if ($markUrl !== null) {
+            $style['captainMarkUrl'] = $markUrl;
+        }
+        $numberMarkUrl = graphic_number_mark_url($slug);
+        if ($numberMarkUrl !== null) {
+            $style['numberMarkUrl'] = $numberMarkUrl;
         }
     }
 
@@ -1408,10 +2176,26 @@ function render_gallery_title(?array $user = null): void
     echo '<h1 class="gallery-title">' . h(t('gallery')) . '</h1>';
 }
 
+function render_gallery_live_script(string $pageUrl, string $mode, int $matchId = 0): void
+{
+    $config = [
+        'feed' => '/gallery-feed.php' . ($matchId > 0 ? '?match=' . $matchId : ''),
+        'pageUrl' => $pageUrl,
+        'mode' => $mode,
+        'empty' => $mode === 'page' || $mode === 'pick' ? t('no_photos') : t('no_match_photos'),
+        'interval' => 4000,
+        'limit' => gallery_visible_limit(),
+        'eager' => gallery_eager_limit(),
+    ];
+    echo '<script>window.MCM_GALLERY_LIVE=' . json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ';</script>';
+    echo '<script src="/js/gallery-live.js?v=4" defer></script>';
+}
+
 function render_processed_gallery(array $images, string $pageUrl, string $matchTitle): void
 {
     unset($matchTitle);
     render_gallery_title();
+    echo '<div data-gallery-live="pick">';
     if ($images === []) {
         echo '<p class="empty">' . h(t('no_photos')) . '</p>';
     } else {
@@ -1421,11 +2205,12 @@ function render_processed_gallery(array $images, string $pageUrl, string $matchT
             $filename = basename($img);
             $href = $pageUrl . (str_contains($pageUrl, '?') ? '&' : '?') . 'photo=' . rawurlencode($filename);
             echo '<a class="item" href="' . h($href) . '">';
-            echo '<img src="/uploads/processed/' . h(rawurlencode($filename)) . '" alt="" loading="lazy">';
+            echo '<img src="' . h(gallery_thumb_url($filename)) . '" alt="" loading="lazy" decoding="async">';
             echo '</a>';
         }
         echo '</div></div>';
     }
+    echo '</div>';
     echo <<<'HTML'
 <script>
 (function () {
@@ -1434,29 +2219,33 @@ function render_processed_gallery(array $images, string $pageUrl, string $matchT
         if (!scroller) {
             return;
         }
-        var overflow = scroller.scrollHeight - scroller.clientHeight;
-        scroller.classList.toggle('is-fade-top', overflow > 8 && scroller.scrollTop > 4);
-        scroller.classList.toggle('is-fade-bottom', overflow > 8 && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 4);
+        var overflow = document.documentElement.scrollHeight - window.innerHeight;
+        scroller.classList.toggle('is-fade-top', overflow > 8 && window.scrollY > 4);
+        scroller.classList.toggle('is-fade-bottom', overflow > 8 && document.documentElement.scrollHeight - window.scrollY - window.innerHeight > 4);
     }
     if (scroller) {
-        scroller.addEventListener('scroll', updateFade, { passive: true });
+        window.addEventListener('scroll', updateFade, { passive: true });
         window.addEventListener('resize', updateFade);
         updateFade();
         requestAnimationFrame(updateFade);
     }
-    setTimeout(function () {
-        if (document.visibilityState === 'visible') {
-            window.location.reload();
-        }
-    }, 15000);
+    window.mcmGalleryFade = updateFade;
 })();
 </script>
 HTML;
+    $matchId = 0;
+    if (preg_match('/[?&](?:match|id)=(\d+)/', $pageUrl, $found) === 1) {
+        $matchId = (int) $found[1];
+    }
+    render_gallery_live_script($pageUrl, 'pick', $matchId);
 }
 
 function graphic_template_size(string $slug, string $kind): array
 {
     $file = graphic_template_file($slug, $kind);
+    if ($file === null || !is_file($file)) {
+        $file = graphic_default_template_file($kind);
+    }
     if ($file !== null && is_file($file)) {
         $info = @getimagesize($file);
         if (is_array($info) && (int) $info[0] > 0 && (int) $info[1] > 0) {
@@ -1531,8 +2320,15 @@ function save_graphic_text_style(string $slug, string $kind): array
     ];
     if ($kind === 'lineup') {
         $savedStyle['showNumber'] = isset($_POST['show_number']);
-        $savedStyle['showHash'] = ((string) ($_POST['show_hash'] ?? '1')) !== '0';
+        $numberMark = (string) ($_POST['show_hash'] ?? '1');
+        if (!in_array($numberMark, ['0', '1', 'custom'], true)) {
+            $numberMark = '1';
+        }
+        $savedStyle['numberMark'] = $numberMark === 'custom' ? 'custom' : ($numberMark === '0' ? 'none' : 'hash');
+        $savedStyle['showHash'] = $savedStyle['numberMark'] === 'hash';
         $savedStyle['differentSubs'] = isset($_POST['different_subs']);
+        $savedStyle['lineupLayout'] = ((string) ($_POST['lineup_layout'] ?? 'stack')) === 'inline' ? 'inline' : 'stack';
+        $savedStyle['subLineupLayout'] = ((string) ($_POST['sub_lineup_layout'] ?? 'stack')) === 'inline' ? 'inline' : 'stack';
     }
     if (graphic_style_part_keys($kind) !== []) {
         $postedParts = is_array($_POST['part'] ?? null) ? $_POST['part'] : [];
@@ -1584,6 +2380,9 @@ function save_graphic_text_style(string $slug, string $kind): array
                 'align' => $partAlign,
                 'uppercase' => ((string) ($posted['uppercase'] ?? '0')) === '1',
             ];
+            if ($part === 'title') {
+                $parts[$part]['text'] = graphic_clean_title_text((string) ($posted['text'] ?? ''));
+            }
         }
         $savedStyle['parts'] = $parts;
         $lead = graphic_kind_uses_score_parts($kind) ? 'score' : 'name';
@@ -1610,6 +2409,16 @@ function save_graphic_text_style(string $slug, string $kind): array
 function graphic_template_source_file(string $slug, string $kind): ?string
 {
     $file = graphic_template_file($slug, $kind);
+    if ($file === null) {
+        return null;
+    }
+
+    return substr($file, 0, -4) . '__source.jpg';
+}
+
+function graphic_default_template_source_file(string $kind): ?string
+{
+    $file = graphic_default_template_file($kind);
     if ($file === null) {
         return null;
     }
@@ -1843,7 +2652,7 @@ function render_brand_head(?array $user, bool $back = true, string $buttonAttrs 
 {
     require_once __DIR__ . '/clubs.php';
     $club = (string) ($user['club'] ?? '');
-    $clubLogo = $club !== '' ? (club_logo_url($club) ?? swiss_team_logo($club)) : null;
+    $clubLogo = $club !== '' ? (club_logo_url($club) ?? swiss_team_logo($club, 384)) : null;
     echo '<div class="gallery-head">';
     if ($back) {
         $attrs = $buttonAttrs !== '' ? $buttonAttrs : 'type="button" aria-label="' . h(t('back')) . '" onclick="history.back()"';
@@ -1854,7 +2663,7 @@ function render_brand_head(?array $user, bool $back = true, string $buttonAttrs 
         echo '<span></span>';
     }
     echo '<div class="brand-lockup">';
-    echo '<img class="logo" src="/assets/mcm-logo.png?v=6" alt="Matchday Content Manager">';
+    echo '<img class="logo" src="' . h(mcm_logo_src()) . '" alt="Matchday Content Manager">';
     echo '<span class="brand-rule" aria-hidden="true"></span>';
     if ($profileLink) {
         echo '<a class="club-mark" href="/profile.php" aria-label="' . h(t('profile')) . '">';
@@ -1875,33 +2684,30 @@ function render_fotogallery(array $user, array $images, string $pageUrl, string 
     render_brand_head($user);
     echo '<div class="gallery-caption">';
     render_gallery_title($user);
-    if ($images === []) {
-        echo '<p class="empty">' . h(t('no_match_photos')) . '</p>';
-    }
     echo '</div>';
     if ($uploadError !== '') {
         echo '<p class="form-error">' . h($uploadError) . '</p>';
     }
-    if ($images !== []) {
+    echo '<div data-gallery-live="column">';
+    if ($images === []) {
+        echo '<p class="empty">' . h(t('no_match_photos')) . '</p>';
+    } else {
         echo '<div class="grid gallery-column">';
         foreach ($images as $img) {
             $filename = basename($img);
             $href = $pageUrl . (str_contains($pageUrl, '?') ? '&' : '?') . 'photo=' . rawurlencode($filename);
             echo '<a class="item" href="' . h($href) . '">';
-            echo '<img src="/uploads/processed/' . h(rawurlencode($filename)) . '" alt="" loading="lazy">';
+            echo '<img src="' . h(gallery_thumb_url($filename)) . '" alt="" loading="lazy" decoding="async">';
             echo '</a>';
         }
         echo '</div>';
     }
-    echo <<<'HTML'
-<script>
-setTimeout(function () {
-    if (document.visibilityState === 'visible') {
-        window.location.reload();
+    echo '</div>';
+    $matchId = 0;
+    if (preg_match('/[?&](?:match|id)=(\d+)/', $pageUrl, $found) === 1) {
+        $matchId = (int) $found[1];
     }
-}, 15000);
-</script>
-HTML;
+    render_gallery_live_script($pageUrl, 'column', $matchId);
 }
 
 function render_match_gallery(array $images, string $pageUrl, string $uploadError): void
@@ -1909,6 +2715,7 @@ function render_match_gallery(array $images, string $pageUrl, string $uploadErro
     echo '<h2>' . h(t('choose_photo')) . '</h2>';
     echo '<p class="lead">' . h(t('match_photos_lead')) . '</p>';
 
+    echo '<div data-gallery-live="grid">';
     if ($images === []) {
         echo '<p class="empty">' . h(t('no_match_photos')) . '</p>';
     } else {
@@ -1917,11 +2724,12 @@ function render_match_gallery(array $images, string $pageUrl, string $uploadErro
             $filename = basename($img);
             $href = $pageUrl . '&photo=' . rawurlencode($filename);
             echo '<a class="item" href="' . h($href) . '">';
-            echo '<img src="/uploads/processed/' . h(rawurlencode($filename)) . '" alt="" loading="lazy">';
+            echo '<img src="' . h(gallery_thumb_url($filename)) . '" alt="" loading="lazy" decoding="async">';
             echo '</a>';
         }
         echo '</div>';
     }
+    echo '</div>';
 
     if ($uploadError !== '') {
         echo '<p class="form-error">' . h($uploadError) . '</p>';
@@ -1933,20 +2741,15 @@ function render_match_gallery(array $images, string $pageUrl, string $uploadErro
     echo '<label class="file-pick" for="photo">';
     echo '<span class="file-pick-btn">' . h(t('choose_photo')) . '</span>';
     echo '<span class="file-pick-text"></span>';
-    echo '<input id="photo" name="photo" type="file" accept="image/jpeg,image/png" capture="environment" aria-label="' . h(t('choose_photo')) . '">';
+    echo '<input id="photo" name="photo" type="file" accept="image/*" aria-label="' . h(t('choose_photo')) . '">';
     echo '</label>';
     echo '<button class="btn" type="submit">' . h(t('upload')) . '</button>';
     echo '</form>';
-    echo <<<'HTML'
-<script>
-setTimeout(function () {
-    var input = document.getElementById('photo');
-    if (document.visibilityState === 'visible' && (!input || !input.value)) {
-        window.location.reload();
+    $matchId = 0;
+    if (preg_match('/[?&](?:match|id)=(\d+)/', $pageUrl, $found) === 1) {
+        $matchId = (int) $found[1];
     }
-}, 15000);
-</script>
-HTML;
+    render_gallery_live_script($pageUrl, 'grid', $matchId);
 }
 
 function format_kickoff(string $value): string

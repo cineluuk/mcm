@@ -1,6 +1,26 @@
 <?php
 declare(strict_types=1);
 
+function mcm_config_file(): string
+{
+    $candidates = [];
+    $doc = str_replace('\\', '/', rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/'));
+    if ($doc !== '') {
+        $candidates[] = dirname($doc) . '/private/mcm_config.php';
+    }
+    $candidates[] = dirname(__DIR__) . '/private/mcm_config.php';
+    $candidates[] = __DIR__ . '/mcm_config.php';
+    $candidates[] = __DIR__ . '/config.php';
+
+    foreach ($candidates as $path) {
+        if (is_file($path) && is_readable($path)) {
+            return $path;
+        }
+    }
+
+    throw new RuntimeException('MCM config missing');
+}
+
 function mcm_config(): array
 {
     static $cfg = null;
@@ -8,7 +28,7 @@ function mcm_config(): array
         return $cfg;
     }
 
-    $loaded = require __DIR__ . '/config.php';
+    $loaded = require mcm_config_file();
     $cfg = is_array($loaded) ? $loaded : [];
     $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
     $host = (string) preg_replace('/:\d+$/', '', $host);
@@ -54,6 +74,9 @@ function db(): PDO
             }
             file_put_contents(mcm_schema_flag(), '1');
         }
+        mcm_ensure_player_hidden($pdo);
+        mcm_ensure_club_language($pdo);
+        mcm_ensure_login_attempts($pdo);
 
         return $pdo;
     }
@@ -77,8 +100,45 @@ function db(): PDO
         }
         file_put_contents(mcm_schema_flag(), '1');
     }
+    mcm_ensure_player_hidden($pdo);
+    mcm_ensure_club_language($pdo);
+    mcm_ensure_login_attempts($pdo);
 
     return $pdo;
+}
+
+function mcm_ensure_login_attempts(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'sqlite') {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS mcm_login_attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ip TEXT NOT NULL,
+                club_slug TEXT NOT NULL,
+                attempted_at TEXT NOT NULL
+            )'
+        );
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_mcm_login_attempts ON mcm_login_attempts (ip, club_slug, attempted_at)');
+        return;
+    }
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS mcm_login_attempts (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            ip VARCHAR(45) NOT NULL,
+            club_slug VARCHAR(64) NOT NULL,
+            attempted_at DATETIME NOT NULL,
+            PRIMARY KEY (id),
+            KEY idx_mcm_login_attempts (ip, club_slug, attempted_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 }
 
 function mcm_ensure_club_columns(PDO $pdo): void
@@ -170,6 +230,96 @@ function mcm_ensure_players(PDO $pdo): void
             KEY idx_mcm_players_club (club)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+}
+
+function mcm_ensure_player_hidden(PDO $pdo): void
+{
+    $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'sqlite') {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS mcm_player_hidden (
+                club TEXT NOT NULL,
+                player_id TEXT NOT NULL,
+                PRIMARY KEY (club, player_id)
+            )'
+        );
+        return;
+    }
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS mcm_player_hidden (
+            club VARCHAR(64) NOT NULL,
+            player_id VARCHAR(32) NOT NULL,
+            PRIMARY KEY (club, player_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
+
+function mcm_ensure_club_language(PDO $pdo): void
+{
+    $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'sqlite') {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS mcm_club_language (
+                club TEXT PRIMARY KEY,
+                language TEXT NOT NULL
+            )'
+        );
+        return;
+    }
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS mcm_club_language (
+            club VARCHAR(64) NOT NULL,
+            language VARCHAR(8) NOT NULL,
+            PRIMARY KEY (club)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
+
+function mcm_club_language_saved(string $slug): ?string
+{
+    if ($slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+        return null;
+    }
+
+    $stmt = db()->prepare('SELECT language FROM mcm_club_language WHERE club = :club LIMIT 1');
+    $stmt->execute(['club' => $slug]);
+    $lang = strtolower(trim((string) $stmt->fetchColumn()));
+
+    return in_array($lang, ['de', 'it', 'fr', 'en'], true) ? $lang : null;
+}
+
+function mcm_save_club_language(string $slug, string $lang): bool
+{
+    $lang = strtolower(trim($lang));
+    if ($slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+        return false;
+    }
+    if (!in_array($lang, ['de', 'it', 'fr', 'en'], true)) {
+        return false;
+    }
+
+    $driver = (string) db()->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'sqlite') {
+        $stmt = db()->prepare(
+            'INSERT INTO mcm_club_language (club, language)
+             VALUES (:club, :language)
+             ON CONFLICT(club) DO UPDATE SET language = excluded.language'
+        );
+    } else {
+        $stmt = db()->prepare(
+            'INSERT INTO mcm_club_language (club, language)
+             VALUES (:club, :language)
+             ON DUPLICATE KEY UPDATE language = VALUES(language)'
+        );
+    }
+    $stmt->execute([
+        'club' => $slug,
+        'language' => $lang,
+    ]);
+
+    return true;
 }
 
 function mcm_ensure_player_edits(PDO $pdo): void

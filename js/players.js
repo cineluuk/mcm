@@ -1,14 +1,27 @@
 (function () {
     var i18n = window.MCM_I18N || {};
-    var squad = Array.isArray(window.MCM_PLAYERS) ? window.MCM_PLAYERS.slice() : [];
-    squad.sort(function (a, b) {
-        var left = a && a.number !== null && a.number !== undefined ? Number(a.number) : 999;
-        var right = b && b.number !== null && b.number !== undefined ? Number(b.number) : 999;
-        if (left !== right) {
-            return left - right;
+
+    function sortPlayers(list) {
+        return list.slice().sort(function (a, b) {
+            var left = a && a.number !== null && a.number !== undefined ? Number(a.number) : 999;
+            var right = b && b.number !== null && b.number !== undefined ? Number(b.number) : 999;
+            if (left !== right) {
+                return left - right;
+            }
+            return String(a && a.name || '').localeCompare(String(b && b.name || ''), 'de');
+        });
+    }
+
+    var squad = sortPlayers(Array.isArray(window.MCM_PLAYERS) ? window.MCM_PLAYERS : []);
+
+    function pickerSquad(picker) {
+        var key = picker && picker.dataset ? String(picker.dataset.squad || '') : '';
+        var squads = window.MCM_PLAYER_SQUADS;
+        if (key !== '' && squads && Array.isArray(squads[key])) {
+            return sortPlayers(squads[key]);
         }
-        return String(a && a.name || '').localeCompare(String(b && b.name || ''), 'de');
-    });
+        return squad;
+    }
 
     function fold(value) {
         return String(value || '')
@@ -319,15 +332,16 @@
         return button;
     }
 
-    function renderList(host, query, onPick, onEdit) {
+    function renderList(host, query, onPick, onEdit, picker) {
         host.replaceChildren();
-        var found = squad.filter(function (player) {
+        var list = pickerSquad(picker);
+        var found = list.filter(function (player) {
             return matches(player, query);
         });
         if (found.length === 0) {
             var empty = document.createElement('p');
             empty.className = 'club-empty';
-            empty.textContent = squad.length === 0 ? (i18n.players_failed || 'Spieler konnten nicht geladen werden.') : (i18n.no_player || 'Kein Spieler gefunden.');
+            empty.textContent = list.length === 0 ? (i18n.players_failed || 'Spieler konnten nicht geladen werden.') : (i18n.no_player || 'Kein Spieler gefunden.');
             host.appendChild(empty);
             return;
         }
@@ -337,9 +351,25 @@
             if (onPick) {
                 row.type = 'button';
                 row.setAttribute('role', 'option');
-                row.addEventListener('click', function () {
+                var picked = false;
+                function pickPlayer(event) {
+                    if (picked) {
+                        return;
+                    }
+                    picked = true;
+                    if (event) {
+                        event.preventDefault();
+                    }
                     onPick(player);
+                }
+                row.addEventListener('pointerdown', function (event) {
+                    if (event.pointerType === 'mouse' && event.button !== 0) {
+                        return;
+                    }
+                    event.preventDefault();
+                    pickPlayer(event);
                 });
+                row.addEventListener('click', pickPlayer);
             }
             fillRow(row, player);
             if (onEdit) {
@@ -360,6 +390,8 @@
     var playerPhotoField = document.getElementById('player-photo');
     var playerSave = document.getElementById('player-save');
     var playerCancel = document.getElementById('player-cancel');
+    var playerDelete = document.getElementById('player-delete');
+    var playerAction = document.getElementById('player-action');
     var playerPhotoFace = document.getElementById('player-photo-face');
     var playerPhotoText = document.getElementById('player-photo-text');
     var playerPhotoPreview = '';
@@ -409,6 +441,19 @@
         }, 420);
     }
 
+    function paintPlayerPhotoFace(player) {
+        if (!playerPhotoFace) {
+            return;
+        }
+        var name = playerNameField ? String(playerNameField.value || '') : '';
+        var photo = player && player.photo ? String(player.photo) : '';
+        playerPhotoFace.replaceChildren(face({
+            name: name !== '' ? name : (player ? String(player.name || '') : ''),
+            photo: photo
+        }));
+        playerPhotoFace.hidden = false;
+    }
+
     function setPlayerEdit(player, openPanel) {
         if (!playerForm || !playerIdField || !playerNameField || !playerNumberField || !playerPhotoField || !playerSave) {
             return;
@@ -419,7 +464,7 @@
         playerNameField.value = editing ? String(player.name || '') : '';
         playerNumberField.value = editing && player.number !== null && player.number !== undefined ? String(player.number) : '';
         playerPhotoField.value = '';
-        playerPhotoField.required = !editing;
+        playerPhotoField.required = false;
         playerPhotoField.setAttribute('aria-label', editing ? (i18n.upload_new_file || 'Neue Datei hochladen') : (i18n.choose_photo || 'Foto wählen'));
         playerSave.textContent = editing ? (i18n.player_save || 'Spieler speichern') : (i18n.player_add || 'Spieler hinzufügen');
         if (playerPhotoText) {
@@ -432,19 +477,17 @@
         if (playerCancel) {
             playerCancel.hidden = false;
         }
+        if (playerDelete) {
+            playerDelete.hidden = !editing;
+        }
+        if (playerAction) {
+            playerAction.value = 'player';
+        }
         if (playerPhotoPreview) {
             URL.revokeObjectURL(playerPhotoPreview);
             playerPhotoPreview = '';
         }
-        if (playerPhotoFace) {
-            playerPhotoFace.replaceChildren();
-            if (editing) {
-                playerPhotoFace.appendChild(face(player));
-                playerPhotoFace.hidden = false;
-            } else {
-                playerPhotoFace.hidden = true;
-            }
-        }
+        paintPlayerPhotoFace(editing ? player : null);
         if (openPanel !== false) {
             setPlayerPanel(true);
             playerNameField.focus();
@@ -463,18 +506,144 @@
         playerDbAdd.hidden = playerPanelOpen;
     }
 
+    function restorePlayerDeleteButton() {
+        if (!playerDelete) {
+            return;
+        }
+        playerDelete.classList.remove('is-saving', 'is-saved', 'is-failed');
+        if (playerDelete.dataset.label) {
+            playerDelete.innerHTML = playerDelete.dataset.label;
+        }
+        playerDelete.disabled = false;
+        playerDelete.removeAttribute('aria-label');
+    }
+
     function closePlayerForm() {
         setPlayerEdit(null, false);
         if (playerCancel) {
             playerCancel.hidden = true;
         }
+        if (playerDelete) {
+            playerDelete.hidden = true;
+        }
+        restorePlayerDeleteButton();
+        if (playerAction) {
+            playerAction.value = 'player';
+        }
         setPlayerPanel(false);
         updateAddOffer();
+    }
+
+    function showPlayerFormError(message) {
+        if (!playerForm) {
+            return;
+        }
+        var note = playerForm.querySelector('.form-error');
+        if (!note) {
+            note = document.createElement('p');
+            note.className = 'form-error';
+            playerForm.insertBefore(note, playerForm.firstChild);
+        }
+        note.hidden = false;
+        note.textContent = message;
+    }
+
+    function deleteCurrentPlayer() {
+        if (!playerForm || !playerIdField || playerIdField.value === '' || !playerDelete) {
+            return;
+        }
+        if (playerAction) {
+            playerAction.value = 'player-delete';
+        }
+        var deletedId = String(playerIdField.value);
+        var data = new FormData(playerForm);
+        data.set('action', 'player-delete');
+        if (typeof window.mcmSaveProgress === 'function') {
+            window.mcmSaveProgress(playerDelete, 0.08);
+        } else {
+            playerDelete.disabled = true;
+        }
+        if (playerSave) {
+            playerSave.disabled = true;
+        }
+        if (playerCancel) {
+            playerCancel.disabled = true;
+        }
+        fetch('/profile.php', {
+            method: 'POST',
+            body: data,
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'fetch' }
+        }).then(function (response) {
+            if (typeof window.mcmSaveProgress === 'function') {
+                window.mcmSaveProgress(playerDelete, 1);
+            }
+            return response.json().catch(function () {
+                return {};
+            }).then(function (body) {
+                var ok = response.ok && body && body.ok;
+                if (typeof window.mcmSaveResult === 'function') {
+                    window.mcmSaveResult(playerDelete, !!ok);
+                }
+                if (!ok) {
+                    if (playerSave) {
+                        playerSave.disabled = false;
+                    }
+                    if (playerCancel) {
+                        playerCancel.disabled = false;
+                    }
+                    playerDelete.disabled = false;
+                    showPlayerFormError((body && body.error) || i18n.not_saved || 'Nicht gespeichert.');
+                    if (playerAction) {
+                        playerAction.value = 'player';
+                    }
+                    return;
+                }
+                squad = squad.filter(function (player) {
+                    return String(player.id) !== deletedId;
+                });
+                window.MCM_PLAYERS = squad;
+                window.setTimeout(function () {
+                    closePlayerForm();
+                    if (playerSave) {
+                        playerSave.disabled = false;
+                    }
+                    if (playerCancel) {
+                        playerCancel.disabled = false;
+                    }
+                }, 4000);
+            });
+        }).catch(function () {
+            if (typeof window.mcmSaveResult === 'function') {
+                window.mcmSaveResult(playerDelete, false);
+            }
+            if (playerSave) {
+                playerSave.disabled = false;
+            }
+            if (playerCancel) {
+                playerCancel.disabled = false;
+            }
+            playerDelete.disabled = false;
+            showPlayerFormError(i18n.not_saved || 'Nicht gespeichert.');
+            if (playerAction) {
+                playerAction.value = 'player';
+            }
+        });
     }
 
     if (playerCancel) {
         playerCancel.addEventListener('click', function () {
             closePlayerForm();
+        });
+    }
+    if (playerDelete && playerForm) {
+        playerDelete.addEventListener('click', function () {
+            if (!playerIdField || playerIdField.value === '') {
+                return;
+            }
+            window.mcmConfirmDelete(i18n.confirm_delete_player || 'Möchtest du den Spieler wirklich löschen?', function () {
+                deleteCurrentPlayer();
+            });
         });
     }
     if (playerPhotoField && playerPhotoFace) {
@@ -503,6 +672,22 @@
                 playerPhotoBtn.textContent = i18n.upload_new_file || 'Neue Datei hochladen';
             }
             playerPhotoField.setAttribute('aria-label', i18n.upload_new_file || 'Neue Datei hochladen');
+        });
+    }
+    if (playerNameField) {
+        playerNameField.addEventListener('input', function () {
+            if (playerPhotoField && playerPhotoField.files && playerPhotoField.files[0]) {
+                return;
+            }
+            var editing = playerIdField && playerIdField.value !== ''
+                ? squad.find(function (player) {
+                    return String(player.id) === String(playerIdField.value);
+                })
+                : null;
+            if (editing && editing.photo) {
+                return;
+            }
+            paintPlayerPhotoFace(editing || null);
         });
     }
     if (playerIdField && playerIdField.value) {
@@ -616,6 +801,7 @@
                 playerNumberField.focus();
             } else if (query !== '') {
                 playerNameField.value = query;
+                paintPlayerPhotoFace(null);
             }
         }
 
@@ -656,7 +842,6 @@
         }
     }
 
-    var pickers = Array.prototype.slice.call(document.querySelectorAll('[data-player-picker]'));
     var openPicker = null;
 
     function closePicker(picker) {
@@ -667,22 +852,9 @@
         var query = picker.querySelector('.club-query');
         var menu = picker.querySelector('.club-menu');
         if (query) {
-            var typed = query.readOnly ? '' : query.value.trim();
             query.setAttribute('aria-expanded', 'false');
             query.readOnly = true;
             query.placeholder = picker.dataset.placeholder || i18n.search_player || 'Spieler suchen';
-            if (typed !== '' && typed !== (picker.dataset.name || '')) {
-                picker.dataset.name = typed;
-                var faceHost = picker.querySelector('.player-face-slot');
-                var number = picker.querySelector('.player-number');
-                if (faceHost) {
-                    faceHost.replaceChildren();
-                    faceHost.hidden = true;
-                }
-                if (number) {
-                    number.textContent = '';
-                }
-            }
             query.value = picker.dataset.name || '';
             query.dispatchEvent(new Event('input', { bubbles: true }));
         }
@@ -694,10 +866,51 @@
         }
     }
 
+    function ensureChosenName(picker) {
+        var trigger = picker.querySelector('.club-trigger');
+        var name = picker.querySelector('.player-chosen-name');
+        if (name || !trigger) {
+            return name;
+        }
+        name = document.createElement('span');
+        name.className = 'player-chosen-name';
+        name.hidden = true;
+        var query = trigger.querySelector('.club-query');
+        if (query && query.nextSibling) {
+            trigger.insertBefore(name, query.nextSibling);
+        } else {
+            trigger.appendChild(name);
+        }
+        return name;
+    }
+
+    function ensureClear(picker) {
+        var trigger = picker.querySelector('.club-trigger');
+        var clear = picker.querySelector('.player-clear');
+        if (clear || !trigger) {
+            return clear;
+        }
+        clear = document.createElement('button');
+        clear.className = 'player-clear';
+        clear.type = 'button';
+        clear.hidden = true;
+        clear.setAttribute('aria-label', i18n.clear_player || 'Spieler entfernen');
+        clear.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path></svg>';
+        var chevron = trigger.querySelector(':scope > svg');
+        if (chevron) {
+            trigger.insertBefore(clear, chevron);
+        } else {
+            trigger.appendChild(clear);
+        }
+        return clear;
+    }
+
     function paintTrigger(picker, player) {
         var faceHost = picker.querySelector('.player-face-slot');
         var number = picker.querySelector('.player-number');
         var query = picker.querySelector('.club-query');
+        var chosen = ensureChosenName(picker);
+        var clear = ensureClear(picker);
         if (faceHost) {
             faceHost.replaceChildren();
             if (player) {
@@ -710,11 +923,32 @@
         if (number) {
             number.textContent = player ? numberLabel(player) : '';
         }
-        if (query && player) {
-            query.value = player.name;
-            query.size = Math.max(player.name.length, 8);
+        if (query) {
+            if (player) {
+                query.value = player.name;
+                query.size = 1;
+            } else {
+                query.value = '';
+                query.size = 8;
+            }
         }
-        picker.dataset.name = player ? player.name : (query ? query.value : '');
+        if (chosen) {
+            chosen.textContent = player ? player.name : '';
+            chosen.hidden = !player;
+        }
+        if (clear) {
+            clear.hidden = !player;
+        }
+        picker.classList.toggle('is-filled', !!player);
+        picker.dataset.name = player ? player.name : '';
+    }
+
+    function clearPlayer(picker) {
+        paintTrigger(picker, null);
+        var query = picker.querySelector('.club-query');
+        if (query) {
+            query.dispatchEvent(new Event('input', { bubbles: true }));
+        }
     }
 
     function open(picker) {
@@ -731,7 +965,7 @@
                 paintTrigger(picker, player);
                 query.dispatchEvent(new Event('input', { bubbles: true }));
                 closePicker(picker);
-            });
+            }, null, picker);
         }
         if (query) {
             query.readOnly = false;
@@ -743,14 +977,33 @@
         }
     }
 
-    pickers.forEach(function (picker) {
+    function bindPicker(picker) {
+        if (!picker || picker.dataset.bound === '1') {
+            return;
+        }
         var query = picker.querySelector('.club-query');
         var trigger = picker.querySelector('.club-trigger');
         var menu = picker.querySelector('.club-menu');
         if (!query || !trigger || !menu) {
             return;
         }
-        trigger.addEventListener('click', function () {
+        picker.dataset.bound = '1';
+        ensureChosenName(picker);
+        var clear = ensureClear(picker);
+        if (clear) {
+            clear.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (picker.classList.contains('is-open')) {
+                    closePicker(picker);
+                }
+                clearPlayer(picker);
+            });
+        }
+        trigger.addEventListener('click', function (event) {
+            if (event.target.closest('.player-clear')) {
+                return;
+            }
             if (!picker.classList.contains('is-open')) {
                 open(picker);
             }
@@ -763,14 +1016,33 @@
                 paintTrigger(picker, player);
                 query.dispatchEvent(new Event('input', { bubbles: true }));
                 closePicker(picker);
-            });
+            }, null, picker);
         });
         query.addEventListener('keydown', function (event) {
             if (event.key === 'Escape') {
                 closePicker(picker);
             }
         });
-    });
+        query.addEventListener('blur', function () {
+            window.setTimeout(function () {
+                if (!picker.classList.contains('is-open')) {
+                    return;
+                }
+                if (picker.contains(document.activeElement)) {
+                    return;
+                }
+                closePicker(picker);
+            }, 180);
+        });
+    }
+
+    function bindPickers() {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-player-picker]'), bindPicker);
+    }
+
+    window.mcmBindPlayerPickers = bindPickers;
+    window.mcmClearPlayerPicker = clearPlayer;
+    bindPickers();
 
     document.addEventListener('click', function (event) {
         if (openPicker && !openPicker.contains(event.target)) {

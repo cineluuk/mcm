@@ -45,7 +45,7 @@
 
     function photoAction(id, open) {
         return '<label class="shot' + (open ? '' : ' is-idle') + '"' + (open ? '' : ' aria-disabled="true"') + '>' +
-            '<input type="file" accept="image/jpeg,image/png" capture="environment" data-match="' + id + '"' + (open ? '' : ' disabled') + '>' +
+            '<input type="file" accept="image/*" data-match="' + id + '"' + (open ? '' : ' disabled') + '>' +
             '<span class="orb">' + cameraIcon() + '</span><span>' + esc(i18n.photo || 'Foto') + '</span></label>';
     }
 
@@ -58,7 +58,57 @@
     }
 
     function checkIcon() {
-        return '<svg class="shot-check" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13"></circle><path d="M9.5 16.5l4.2 4.2 8.8-9.2"></path></svg>';
+        return '<svg class="shot-check" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path d="M9.5 16.5l4.2 4.2 8.8-9.2"></path></svg>';
+    }
+
+    function failIcon() {
+        return '<svg class="shot-fail" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="14.2"></circle><path d="M11 11l10 10"></path><path d="M21 11L11 21"></path></svg>';
+    }
+
+    function progressRing() {
+        return '<svg class="shot-progress" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16"></circle></svg>';
+    }
+
+    function shotCaption(shot) {
+        if (!shot) {
+            return null;
+        }
+        var spans = shot.querySelectorAll(':scope > span');
+        for (var i = 0; i < spans.length; i++) {
+            if (!spans[i].classList.contains('orb')) {
+                return spans[i];
+            }
+        }
+        return null;
+    }
+
+    function setShotProgress(shot, ratio) {
+        if (!shot) {
+            return;
+        }
+        var ring = shot.querySelector('.shot-progress');
+        if (!ring) {
+            shot.insertAdjacentHTML('beforeend', progressRing());
+            ring = shot.querySelector('.shot-progress');
+        }
+        var circle = ring ? ring.querySelector('circle') : null;
+        if (!circle) {
+            return;
+        }
+        var length = 2 * Math.PI * 16;
+        var value = Math.max(0, Math.min(1, ratio));
+        circle.style.strokeDasharray = String(length);
+        circle.style.strokeDashoffset = String(length * (1 - value));
+    }
+
+    function clearShotProgress(shot) {
+        if (!shot) {
+            return;
+        }
+        var ring = shot.querySelector('.shot-progress');
+        if (ring) {
+            ring.remove();
+        }
     }
 
     function savedMatches() {
@@ -86,16 +136,17 @@
         if (!shot) {
             return;
         }
-        shot.classList.remove('is-uploading');
+        shot.classList.remove('is-uploading', 'is-failed');
         shot.classList.add('is-saved');
         if (!animate) {
             shot.classList.add('is-saved-still');
         }
+        setShotProgress(shot, 1);
         var orb = shot.querySelector('.orb');
         if (orb) {
             orb.innerHTML = checkIcon();
         }
-        var caption = shot.querySelector('span:last-child');
+        var caption = shotCaption(shot);
         if (caption) {
             caption.textContent = i18n.photo || 'Foto';
         }
@@ -113,12 +164,13 @@
         if (!shot) {
             return;
         }
-        shot.classList.remove('is-saved', 'is-saved-still', 'is-uploading');
+        shot.classList.remove('is-saved', 'is-saved-still', 'is-uploading', 'is-failed');
+        clearShotProgress(shot);
         var orb = shot.querySelector('.orb');
         if (orb) {
             orb.innerHTML = cameraIcon();
         }
-        var caption = shot.querySelector('span:last-child');
+        var caption = shotCaption(shot);
         if (caption) {
             caption.textContent = i18n.photo || 'Foto';
         }
@@ -161,6 +213,12 @@
         }
         byDay[match.day].push(match);
     });
+    Object.keys(byDay).forEach(function (iso) {
+        byDay[iso].sort(function (left, right) {
+            var byKickoff = Number(left.kickoff || 0) - Number(right.kickoff || 0);
+            return byKickoff !== 0 ? byKickoff : Number(left.id || 0) - Number(right.id || 0);
+        });
+    });
 
     var days = Object.keys(byDay).sort();
     var nextDay = '';
@@ -174,11 +232,24 @@
         nextDay = days[days.length - 1];
     }
 
-    function dayHtml(iso) {
-        var games = byDay[iso] || [];
-        var html = '<section class="day has-match' + (iso === today ? ' is-today' : '') + (iso === nextDay ? ' is-next' : '') + '" data-date="' + iso + '" id="day-' + iso + '">';
+    var holdMs = 2.5 * 60 * 60 * 1000;
+    var focusMatchId = 0;
+    var nextGames = byDay[nextDay] || [];
+    if (nextGames.length) {
+        focusMatchId = Number(nextGames[nextGames.length - 1].id || 0);
+        for (var f = 0; f < nextGames.length; f += 1) {
+            var start = Number(nextGames[f].kickoff || 0);
+            if (!start || now < start + holdMs) {
+                focusMatchId = Number(nextGames[f].id || 0);
+                break;
+            }
+        }
+    }
+
+    function matchHtml(iso, match, firstOnDay) {
+        var html = '<section class="day has-match' + (iso === today ? ' is-today' : '') + (iso === nextDay && Number(match.id) === focusMatchId ? ' is-next' : '') + '" data-date="' + iso + '" data-match="' + Number(match.id) + '" data-kickoff="' + Number(match.kickoff || 0) + '" id="day-' + iso + '-' + Number(match.id) + '">';
         html += '<div class="day-label">' + esc(labelFormat.format(dateAt(iso))) + '</div>';
-        games.forEach(function (match) {
+        (function () {
             var home = '<span class="side">';
             if (match.homeLogo) {
                 home += '<img src="' + esc(match.homeLogo) + '" alt="">';
@@ -224,7 +295,7 @@
             } else {
                 html += '<div class="match is-locked">' + body + '</div>';
             }
-        });
+        })();
         html += '</section>';
         return html;
     }
@@ -234,7 +305,9 @@
         html = '<p class="empty">' + esc(i18n.no_match || 'Noch kein Spiel. Trag eines mit dem Plus ein.') + '</p>';
     } else {
         days.forEach(function (iso) {
-            html += dayHtml(iso);
+            (byDay[iso] || []).forEach(function (match, index) {
+                html += matchHtml(iso, match, index === 0);
+            });
         });
     }
 
@@ -269,6 +342,8 @@
             var high = Math.max(28, Math.floor(fixture.clientWidth * 0.16));
             if (window.matchMedia('(min-width: 1101px)').matches) {
                 high = Math.min(high, 53);
+            } else {
+                high = Math.min(high, 34);
             }
             var best = low;
             while (low <= high) {
@@ -371,7 +446,17 @@
         placeLive();
     }
 
-    calendar.innerHTML = html;
+    if (!calendar.querySelector('.day, .empty')) {
+        calendar.innerHTML = html;
+    } else {
+        calendar.querySelectorAll('.day').forEach(function (slide) {
+            var iso = slide.getAttribute('data-date') || '';
+            var label = slide.querySelector('.day-label');
+            if (label && iso) {
+                label.textContent = labelFormat.format(dateAt(iso));
+            }
+        });
+    }
     var savedNow = String(window.MCM_PHOTO_SAVED || '');
     if (savedNow) {
         rememberSaved(savedNow);
@@ -400,18 +485,40 @@
         placeLive();
     }, 20000);
 
+    function markFailed(shot) {
+        if (!shot) {
+            return;
+        }
+        shot.classList.remove('is-uploading', 'is-saved', 'is-saved-still');
+        shot.classList.add('is-failed');
+        clearShotProgress(shot);
+        var orb = shot.querySelector('.orb');
+        if (orb) {
+            orb.innerHTML = failIcon();
+        }
+        var caption = shotCaption(shot);
+        if (caption) {
+            caption.textContent = i18n.photo || 'Foto';
+        }
+        var input = shot.querySelector('input');
+        if (input) {
+            input.value = '';
+        }
+        var note = shot.querySelector('.form-note, .form-error');
+        if (note) {
+            note.remove();
+        }
+    }
+
     function finishShot(shot, caption, text, failed) {
+        if (failed) {
+            markFailed(shot);
+            return;
+        }
         shot.classList.remove('is-uploading');
         if (caption) {
             caption.textContent = i18n.photo || 'Foto';
         }
-        var note = shot.querySelector('.form-note, .form-error');
-        if (!note) {
-            note = document.createElement('p');
-            shot.appendChild(note);
-        }
-        note.className = failed ? 'form-error' : 'form-note';
-        note.textContent = text;
         var input = shot.querySelector('input');
         if (input) {
             input.value = '';
@@ -435,6 +542,61 @@
         }
     });
 
+    function preparePhoto(file) {
+        return new Promise(function (resolve) {
+            var maxEdge = 2048;
+
+            function finish(blob) {
+                resolve(blob || file);
+            }
+
+            function draw(source, width, height) {
+                var scale = Math.min(1, maxEdge / Math.max(width || 1, height || 1));
+                var canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round((width || 1) * scale));
+                canvas.height = Math.max(1, Math.round((height || 1) * scale));
+                var ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    finish(file);
+                    return;
+                }
+                ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+                if (!canvas.toBlob) {
+                    finish(file);
+                    return;
+                }
+                canvas.toBlob(function (blob) {
+                    finish(blob);
+                }, 'image/jpeg', 0.86);
+            }
+
+            function fromImage() {
+                var url = URL.createObjectURL(file);
+                var img = new Image();
+                img.onload = function () {
+                    draw(img, img.naturalWidth, img.naturalHeight);
+                    URL.revokeObjectURL(url);
+                };
+                img.onerror = function () {
+                    URL.revokeObjectURL(url);
+                    finish(file);
+                };
+                img.src = url;
+            }
+
+            if (window.createImageBitmap) {
+                createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bitmap) {
+                    draw(bitmap, bitmap.width, bitmap.height);
+                    if (bitmap.close) {
+                        bitmap.close();
+                    }
+                }).catch(fromImage);
+                return;
+            }
+            fromImage();
+        });
+    }
+
     calendar.addEventListener('change', function (event) {
         var input = event.target;
         if (!input.matches || !input.matches('input[data-match]')) {
@@ -446,8 +608,8 @@
             return;
         }
         var id = input.getAttribute('data-match');
-        var caption = shot.querySelector('span:last-child');
-        shot.classList.remove('is-saved', 'is-saved-still');
+        var caption = shotCaption(shot);
+        shot.classList.remove('is-saved', 'is-saved-still', 'is-failed');
         shot.classList.add('is-uploading');
         var orb = shot.querySelector('.orb');
         if (orb) {
@@ -456,27 +618,52 @@
         if (caption) {
             caption.textContent = i18n.loading || 'Lädt';
         }
-        var data = new FormData();
-        data.append('csrf', window.MCM_CSRF || '');
-        data.append('match', id);
-        data.append('photo', file, file.name || 'photo.jpg');
-        fetch('/photos.php?match=' + encodeURIComponent(id), {
-            method: 'POST',
-            body: data,
-            credentials: 'same-origin',
-            headers: { 'X-Requested-With': 'fetch' }
-        }).then(function (response) {
-            return response.json().catch(function () {
-                return {};
-            }).then(function (body) {
-                if (!response.ok || !body.ok) {
-                    throw new Error(body.error || i18n.upload_fail || 'Upload hat nicht geklappt.');
+        setShotProgress(shot, 0.04);
+        preparePhoto(file).then(function (ready) {
+            var data = new FormData();
+            data.append('csrf', window.MCM_CSRF || '');
+            data.append('match', id);
+            data.append('photo', ready, 'photo.jpg');
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '/photos.php?match=' + encodeURIComponent(id));
+            xhr.withCredentials = true;
+            xhr.timeout = 120000;
+            xhr.setRequestHeader('X-Requested-With', 'fetch');
+            xhr.upload.addEventListener('progress', function (progressEvent) {
+                if (!progressEvent.lengthComputable || progressEvent.total <= 0) {
+                    return;
                 }
-                rememberSaved(id);
-                markSaved(shot, true);
+                setShotProgress(shot, Math.min(0.92, progressEvent.loaded / progressEvent.total));
             });
+            xhr.addEventListener('load', function () {
+                var body = {};
+                try {
+                    body = JSON.parse(xhr.responseText || '{}');
+                } catch (err) {
+                    body = {};
+                }
+                if (xhr.status < 200 || xhr.status >= 300 || !body.ok) {
+                    markFailed(shot);
+                    return;
+                }
+                setShotProgress(shot, 1);
+                rememberSaved(id);
+                window.setTimeout(function () {
+                    markSaved(shot, true);
+                }, 180);
+            });
+            xhr.addEventListener('error', function () {
+                markFailed(shot);
+            });
+            xhr.addEventListener('abort', function () {
+                markFailed(shot);
+            });
+            xhr.addEventListener('timeout', function () {
+                markFailed(shot);
+            });
+            xhr.send(data);
         }).catch(function () {
-            finishShot(shot, caption, i18n.not_saved || 'Nicht gespeichert.', true);
+            markFailed(shot);
         });
     });
 
@@ -492,6 +679,14 @@
     var jumpingHome = false;
     var openTimer = 0;
     var cardShut = false;
+    var slideTimer = 0;
+    var sliding = false;
+    var slideTarget = -1;
+    var dragFrame = 0;
+    var motionOffset = 0;
+    var collapseAnim = null;
+    var flowStep = 0;
+    var shutTravel = false;
 
     function navButton(direction) {
         var button = document.createElement('button');
@@ -540,7 +735,7 @@
         });
     }
 
-    function layoutCarousel() {
+    function layoutCarousel(keepCenter) {
         var on = slides.length > 0;
         var vertical = on && !desktopQuery.matches;
         calendar.classList.toggle('is-carousel', on);
@@ -551,12 +746,7 @@
             return;
         }
         if (slideIndex < 0) {
-            slideIndex = 0;
-            slides.forEach(function (slide, i) {
-                if (slide.getAttribute('data-date') === nextDay) {
-                    slideIndex = i;
-                }
-            });
+            slideIndex = currentMatchIndex();
         }
         if (slideIndex > slides.length - 1) {
             slideIndex = slides.length - 1;
@@ -579,7 +769,7 @@
             } else {
                 slide.setAttribute('aria-hidden', 'true');
             }
-            if (vertical && (!calendar.classList.contains('is-unfolding') || delta !== 0)) {
+            if (vertical && !calendar.classList.contains('is-flow') && (!calendar.classList.contains('is-unfolding') || delta !== 0)) {
                 slide.classList.remove('is-open');
             }
         });
@@ -588,13 +778,98 @@
         } else {
             ensureNav();
         }
-        centerSlides();
+        if (!keepCenter) {
+            centerSlides();
+        }
         placeStack(0);
         placeNav();
-        settleCards();
-        placeStack(0);
+        if (!keepCenter) {
+            settleCards();
+            placeStack(0);
+        }
         updateTodayJump();
         recenterSoon();
+    }
+
+    function easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+    }
+
+    function easeInOutCubic(t) {
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function currentMatchNode() {
+        var day = slides[slideIndex];
+        return day ? (day.querySelector('.match') || day) : null;
+    }
+
+    function clearUnfoldInline(day) {
+        if (!day) {
+            return;
+        }
+        day.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match').forEach(function (node) {
+            node.style.removeProperty('max-height');
+            node.style.removeProperty('min-height');
+            node.style.removeProperty('opacity');
+            node.style.removeProperty('margin-top');
+            node.style.removeProperty('margin-bottom');
+            node.style.removeProperty('overflow');
+            node.style.removeProperty('padding-top');
+            node.style.removeProperty('padding-bottom');
+        });
+    }
+
+    function currentMotionOffset() {
+        if (drag && drag.moved) {
+            return drag.offset;
+        }
+        return motionOffset;
+    }
+
+    function matchCenterY(match) {
+        if (!match) {
+            return 0;
+        }
+        var box = match.getBoundingClientRect();
+        return box.top + box.height / 2;
+    }
+
+    function slideCenterValue() {
+        var center = parseFloat(calendar.style.getPropertyValue('--slide-center'));
+        return center || (calendar.clientHeight / 2);
+    }
+
+    function pinMatchCenter(beforeCenter) {
+        var match = currentMatchNode();
+        if (!match) {
+            return;
+        }
+        var afterCenter = matchCenterY(match);
+        calendar.style.setProperty('--slide-center', (slideCenterValue() + (beforeCenter - afterCenter)).toFixed(2) + 'px');
+    }
+
+    function captureShiftMap() {
+        frozenShift = null;
+        var next = {};
+        for (var delta = -slides.length; delta <= slides.length; delta += 1) {
+            next[delta] = restingShift(delta);
+        }
+        return next;
+    }
+
+    function freezeCollapsedShifts() {
+        frozenShift = captureShiftMap();
+    }
+
+    function lerpShiftMaps(fromMap, toMap, amount) {
+        var next = {};
+        for (var delta = -slides.length; delta <= slides.length; delta += 1) {
+            var from = fromMap && Object.prototype.hasOwnProperty.call(fromMap, delta) ? fromMap[delta] : 0;
+            var to = toMap && Object.prototype.hasOwnProperty.call(toMap, delta) ? toMap[delta] : from;
+            next[delta] = from + (to - from) * amount;
+        }
+        frozenShift = next;
     }
 
     function endUnfold() {
@@ -602,11 +877,183 @@
             window.cancelAnimationFrame(openTimer);
         }
         openTimer = 0;
+        collapseAnim = null;
         cardShut = false;
+        frozenShift = null;
+        motionOffset = 0;
         calendar.classList.remove('is-unfolding', 'is-shut', 'is-measuring');
         slides.forEach(function (slide) {
             slide.classList.remove('is-open');
+            clearUnfoldInline(slide);
         });
+        window.requestAnimationFrame(function () {
+            if (!calendar.classList.contains('is-dragging') && !calendar.classList.contains('is-unfolding') && !openTimer) {
+                calendar.classList.remove('is-animating');
+            }
+        });
+    }
+
+    function measureFoldSizes(day) {
+        var sizes = { label: 36, meta: 48, actions: 120 };
+        if (!day) {
+            return sizes;
+        }
+        var label = day.querySelector('.day-label');
+        var metaRow = day.querySelector('.meta-row');
+        var actions = day.querySelector('.match-actions');
+        sizes.label = label ? label.offsetHeight : 36;
+        sizes.meta = metaRow ? metaRow.offsetHeight : 48;
+        sizes.actions = actions ? actions.offsetHeight : 120;
+        function pad(node) {
+            if (!node) {
+                return { top: 0, bottom: 0, mt: 0, mb: 0 };
+            }
+            var style = window.getComputedStyle(node);
+            return {
+                top: parseFloat(style.paddingTop) || 0,
+                bottom: parseFloat(style.paddingBottom) || 0,
+                mt: parseFloat(style.marginTop) || 0,
+                mb: parseFloat(style.marginBottom) || 0
+            };
+        }
+        sizes.labelPad = pad(label);
+        sizes.metaPad = pad(metaRow);
+        sizes.actionsPad = pad(actions);
+        return sizes;
+    }
+
+    function finishCollapseNow() {
+        if (!calendar.classList.contains('is-vertical')) {
+            collapseAnim = null;
+            return;
+        }
+        var match = currentMatchNode();
+        var beforeCenter = match ? matchCenterY(match) : 0;
+        collapseAnim = null;
+        cardShut = true;
+        calendar.classList.add('is-unfolding', 'is-shut', 'is-animating');
+        slides.forEach(function (slide) {
+            slide.classList.remove('is-open');
+            clearUnfoldInline(slide);
+        });
+        if (match) {
+            pinMatchCenter(beforeCenter);
+        }
+        freezeCollapsedShifts();
+        placeStack(currentMotionOffset());
+    }
+
+    function collapseForMotion() {
+        if (!calendar.classList.contains('is-vertical') || reduceMotion) {
+            return;
+        }
+        if (cardShut && calendar.classList.contains('is-shut') && !collapseAnim) {
+            calendar.classList.add('is-animating');
+            return;
+        }
+        if (openTimer) {
+            window.cancelAnimationFrame(openTimer);
+            openTimer = 0;
+        }
+        finishCollapseNow();
+    }
+
+    function startCollapseMotion() {
+        if (!calendar.classList.contains('is-vertical') || reduceMotion) {
+            return;
+        }
+        if (collapseAnim || (cardShut && calendar.classList.contains('is-shut'))) {
+            calendar.classList.add('is-animating');
+            return;
+        }
+        var day = slides[slideIndex];
+        if (openTimer) {
+            window.cancelAnimationFrame(openTimer);
+            openTimer = 0;
+        }
+        var match = currentMatchNode();
+        var beforeCenter = match ? matchCenterY(match) : 0;
+        var sizes = measureFoldSizes(day);
+        var openShifts = captureShiftMap();
+        cardShut = true;
+        calendar.classList.add('is-unfolding', 'is-animating');
+        calendar.classList.remove('is-shut');
+        if (day) {
+            day.classList.add('is-open');
+            clearUnfoldInline(day);
+        }
+        calendar.style.setProperty('--unfold-label', sizes.label + 'px');
+        calendar.style.setProperty('--unfold-meta', sizes.meta + 'px');
+        calendar.style.setProperty('--unfold-actions', sizes.actions + 'px');
+        calendar.classList.add('is-shut');
+        slides.forEach(function (slide) {
+            slide.classList.remove('is-open');
+            clearUnfoldInline(slide);
+        });
+        if (match) {
+            pinMatchCenter(beforeCenter);
+        }
+        var collapsedShifts = captureShiftMap();
+        calendar.classList.remove('is-shut');
+        if (day) {
+            day.classList.add('is-open');
+            clearUnfoldInline(day);
+        }
+        if (match) {
+            pinMatchCenter(beforeCenter);
+        }
+        frozenShift = openShifts;
+        collapseAnim = {
+            day: day,
+            sizes: sizes,
+            openShifts: openShifts,
+            collapsedShifts: collapsedShifts,
+            started: 0,
+            duration: 110
+        };
+        placeStack(currentMotionOffset());
+    }
+
+    function tickCollapse(now) {
+        if (!collapseAnim) {
+            return;
+        }
+        if (!collapseAnim.started) {
+            collapseAnim.started = now;
+        }
+        var t = Math.min(1, (now - collapseAnim.started) / collapseAnim.duration);
+        var p = easeInOutCubic(t);
+        var match = currentMatchNode();
+        var beforeCenter = match ? matchCenterY(match) : 0;
+        if (collapseAnim.day) {
+            applyUnfoldProgress(collapseAnim.day, 1 - p, collapseAnim.sizes);
+        }
+        if (collapseAnim.openShifts && collapseAnim.collapsedShifts) {
+            lerpShiftMaps(collapseAnim.openShifts, collapseAnim.collapsedShifts, p);
+        }
+        if (match) {
+            pinMatchCenter(beforeCenter);
+        }
+        if (t >= 1) {
+            finishCollapseNow();
+        }
+    }
+
+    function driveMotion(now) {
+        dragFrame = 0;
+        tickCollapse(now || performance.now());
+        if (drag || collapseAnim || motionOffset) {
+            placeStack(currentMotionOffset());
+        }
+        if (drag || collapseAnim) {
+            dragFrame = window.requestAnimationFrame(driveMotion);
+        }
+    }
+
+    function queueMotionFrame() {
+        if (!dragFrame) {
+            dragFrame = window.requestAnimationFrame(driveMotion);
+        }
     }
 
     function markCardOpen(animate) {
@@ -624,20 +1071,218 @@
     }
 
     function shutCards() {
+        collapseForMotion();
+    }
+
+    function staggerProgress(progress, start, end) {
+        if (progress <= start) {
+            return 0;
+        }
+        if (progress >= end) {
+            return 1;
+        }
+        return easeOutCubic((progress - start) / (end - start));
+    }
+
+    function unfoldFromDistance(dist) {
+        if (dist >= 0.92) {
+            return 0;
+        }
+        if (dist <= 0.04) {
+            return 1;
+        }
+        var t = (0.92 - dist) / 0.88;
+        return t * t * (3 - 2 * t);
+    }
+
+    function foldSizesReady(sizes) {
+        return !!(sizes && sizes.label > 0 && sizes.meta > 0 && sizes.actions > 0);
+    }
+
+    function cacheFoldSizes(slide) {
+        var fallback = { label: 36, meta: 48, actions: 120 };
+        if (!slide) {
+            return fallback;
+        }
+        if (foldSizesReady(slide._foldSizes)) {
+            return slide._foldSizes;
+        }
+        var measuring = calendar.classList.contains('is-measuring');
+        var folds = slide.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match');
+        var label = slide.querySelector('.day-label');
+        clearUnfoldInline(slide);
+        if (slide.classList.contains('is-current') && label && label.offsetHeight > 0) {
+            slide._foldSizes = measureFoldSizes(slide);
+            if (foldSizesReady(slide._foldSizes)) {
+                return slide._foldSizes;
+            }
+        }
+        calendar.classList.add('is-measuring', 'is-flow');
+        calendar.classList.remove('is-unfolding', 'is-shut');
+        slide.classList.add('is-measure', 'is-open');
+        folds.forEach(function (node) {
+            node.style.setProperty('max-height', 'none', 'important');
+            node.style.setProperty('opacity', '1', 'important');
+            node.style.removeProperty('min-height');
+            node.style.removeProperty('padding-top');
+            node.style.removeProperty('padding-bottom');
+            node.style.removeProperty('margin-top');
+            node.style.removeProperty('margin-bottom');
+        });
+        slide._foldSizes = measureFoldSizes(slide);
+        folds.forEach(function (node) {
+            node.style.removeProperty('max-height');
+            node.style.removeProperty('opacity');
+            node.style.removeProperty('margin-top');
+        });
+        if (!foldSizesReady(slide._foldSizes)) {
+            slide._foldSizes.label = slide._foldSizes.label || fallback.label;
+            slide._foldSizes.meta = slide._foldSizes.meta || fallback.meta;
+            slide._foldSizes.actions = slide._foldSizes.actions || fallback.actions;
+        }
+        slide.classList.remove('is-measure');
+        calendar.classList.add('is-unfolding');
+        if (!measuring) {
+            calendar.classList.remove('is-measuring');
+        }
+        return slide._foldSizes;
+    }
+
+    function applyFlowProgress(day, progress) {
+        var sizes = cacheFoldSizes(day);
+        var fade = Math.max(0, Math.min(1, progress));
+        day.classList.toggle('is-open', fade > 0.02);
+        if (fade >= 0.999) {
+            clearUnfoldInline(day);
+            day.classList.add('is-open');
+            return;
+        }
+        applyUnfoldProgress(day, fade, sizes);
+        var label = day.querySelector('.day-label');
+        var metaRow = day.querySelector('.meta-row');
+        var actions = day.querySelector('.match-actions');
+        var meta = day.querySelector('.meta');
+        var edit = day.querySelector('.edit-match');
+        var labelP = staggerProgress(fade, 0.04, 0.46);
+        var metaP = staggerProgress(fade, 0.2, 0.74);
+        var actionP = staggerProgress(fade, 0.38, 1);
+        function paint(node, amount) {
+            if (!node) {
+                return;
+            }
+            node.style.opacity = String(amount);
+        }
+        if (label) {
+            label.style.maxHeight = (sizes.label * labelP).toFixed(2) + 'px';
+            paint(label, labelP);
+        }
+        if (metaRow) {
+            metaRow.style.maxHeight = (sizes.meta * metaP).toFixed(2) + 'px';
+            paint(metaRow, metaP);
+        }
+        if (actions) {
+            actions.style.maxHeight = (sizes.actions * actionP).toFixed(2) + 'px';
+            actions.style.marginTop = (((sizes.actionsPad && sizes.actionsPad.mt) || 14) * actionP).toFixed(2) + 'px';
+            paint(actions, actionP);
+        }
+        paint(meta, metaP);
+        paint(edit, actionP);
+    }
+
+    function beginFlowUnfold() {
         if (!calendar.classList.contains('is-vertical') || reduceMotion) {
             return;
         }
         if (openTimer) {
             window.cancelAnimationFrame(openTimer);
+            openTimer = 0;
         }
-        openTimer = 0;
-        cardShut = true;
-        calendar.classList.add('is-unfolding', 'is-shut');
+        var starting = !calendar.classList.contains('is-flow');
+        collapseAnim = null;
+        cardShut = false;
+        frozenShift = null;
+        calendar.classList.remove('is-shut');
+        calendar.classList.add('is-flow', 'is-unfolding', 'is-animating');
+        slides.forEach(function (slide, i) {
+            if (Math.abs(i - slideIndex) <= 2) {
+                if (starting) {
+                    slide._foldSizes = null;
+                }
+                cacheFoldSizes(slide);
+            }
+        });
+        if (!flowStep) {
+            flowStep = Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
+        }
+    }
+
+    function syncFlowUnfold(visualIndex) {
+        if (!calendar.classList.contains('is-flow')) {
+            return;
+        }
+        slides.forEach(function (slide, i) {
+            var dist = Math.abs(i - visualIndex);
+            applyFlowProgress(slide, dist > 1.4 ? 0 : unfoldFromDistance(dist));
+        });
+    }
+
+    function endFlowUnfold() {
+        if (openTimer) {
+            window.cancelAnimationFrame(openTimer);
+            openTimer = 0;
+        }
+        collapseAnim = null;
+        cardShut = false;
+        frozenShift = null;
+        flowStep = 0;
+        motionOffset = 0;
+        calendar.classList.add('is-animating');
+        calendar.classList.remove('is-flow', 'is-unfolding', 'is-shut', 'is-measuring');
         slides.forEach(function (slide) {
-            slide.classList.remove('is-open');
+            slide.classList.remove('is-open', 'is-measure');
+            clearUnfoldInline(slide);
         });
         centerSlides();
         placeStack(0);
+        settleCards();
+        placeStack(0);
+        calendar.classList.remove('is-animating');
+    }
+
+    function applyUnfoldProgress(day, progress, sizes) {
+        var label = day.querySelector('.day-label');
+        var metaRow = day.querySelector('.meta-row');
+        var actions = day.querySelector('.match-actions');
+        var meta = day.querySelector('.meta');
+        var edit = day.querySelector('.edit-match');
+        var fade = Math.max(0, Math.min(1, progress));
+        if (progress >= 1) {
+            clearUnfoldInline(day);
+            return;
+        }
+        function fold(node, height, pad, marginTop) {
+            if (!node) {
+                return;
+            }
+            var box = pad || { top: 0, bottom: 0, mt: 0, mb: 0 };
+            node.style.maxHeight = (height * progress).toFixed(2) + 'px';
+            node.style.minHeight = (height * progress).toFixed(2) + 'px';
+            node.style.paddingTop = (box.top * progress).toFixed(2) + 'px';
+            node.style.paddingBottom = (box.bottom * progress).toFixed(2) + 'px';
+            node.style.marginTop = ((marginTop == null ? box.mt : marginTop) * progress).toFixed(2) + 'px';
+            node.style.marginBottom = (box.mb * progress).toFixed(2) + 'px';
+            node.style.opacity = String(fade);
+            node.style.overflow = 'hidden';
+        }
+        fold(label, sizes.label, sizes.labelPad);
+        fold(metaRow, sizes.meta, sizes.metaPad);
+        fold(actions, sizes.actions, sizes.actionsPad, sizes.actionsPad ? sizes.actionsPad.mt : 14);
+        if (meta) {
+            meta.style.opacity = String(fade);
+        }
+        if (edit) {
+            edit.style.opacity = String(fade);
+        }
     }
 
     function openSettledCard() {
@@ -652,66 +1297,86 @@
             endUnfold();
             centerSlides();
             placeStack(0);
+            settleCards();
+            placeStack(0);
             return;
         }
         var day = slides[slideIndex];
         var match = day ? day.querySelector('.match') : null;
-        var targetTop = 0;
-        if (match) {
-            var folds = day.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match');
-            calendar.classList.add('is-measuring');
-            folds.forEach(function (node) {
-                node.style.setProperty('max-height', 'none', 'important');
-                node.style.setProperty('opacity', '1', 'important');
-                if (node.classList.contains('match-actions')) {
-                    node.style.setProperty('margin-top', '18px', 'important');
-                }
-            });
-            calendar.classList.remove('is-shut');
-            void match.offsetHeight;
+        if (!day || !match) {
+            endUnfold();
             centerSlides();
             placeStack(0);
-            targetTop = match.getBoundingClientRect().top;
-            folds.forEach(function (node) {
-                node.style.removeProperty('max-height');
-                node.style.removeProperty('opacity');
-                node.style.removeProperty('margin-top');
-            });
-            calendar.classList.add('is-shut');
-            void match.offsetHeight;
-            centerSlides();
-            placeStack(0);
-            calendar.classList.remove('is-measuring');
-            var collapsedTop = match.getBoundingClientRect().top;
-            var center = parseFloat(calendar.style.getPropertyValue('--slide-center')) || (calendar.clientHeight / 2);
-            calendar.style.setProperty('--slide-center', (center + (targetTop - collapsedTop)).toFixed(2) + 'px');
-            placeStack(0);
+            return;
         }
-        var pinTop = match ? match.getBoundingClientRect().top : 0;
+        collapseForMotion();
+        motionOffset = 0;
+        frozenShift = null;
+        var fromCenter = slideCenterValue();
+        var folds = day.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match');
+        calendar.classList.add('is-measuring', 'is-animating');
+        calendar.classList.remove('is-unfolding', 'is-shut');
+        day.classList.add('is-open');
+        folds.forEach(function (node) {
+            node.style.setProperty('max-height', 'none', 'important');
+            node.style.setProperty('opacity', '1', 'important');
+            node.style.removeProperty('min-height');
+            node.style.removeProperty('padding-top');
+            node.style.removeProperty('padding-bottom');
+            node.style.removeProperty('margin-top');
+            node.style.removeProperty('margin-bottom');
+        });
+        void match.offsetHeight;
+        var sizes = measureFoldSizes(day);
+        calendar.style.setProperty('--unfold-label', sizes.label + 'px');
+        calendar.style.setProperty('--unfold-meta', sizes.meta + 'px');
+        calendar.style.setProperty('--unfold-actions', sizes.actions + 'px');
+        folds.forEach(function (node) {
+            node.style.removeProperty('max-height');
+            node.style.removeProperty('opacity');
+            node.style.removeProperty('margin-top');
+        });
+        calendar.classList.add('is-unfolding', 'is-shut', 'is-measuring');
         markCardOpen(true);
+        clearUnfoldInline(day);
+        settleCards();
+        centerSlides();
+        placeStack(0);
+        var toCenter = slideCenterValue() || fromCenter;
+        calendar.classList.add('is-shut');
+        calendar.classList.remove('is-measuring');
+        slides.forEach(function (slide) {
+            slide.classList.remove('is-open');
+        });
+        applyUnfoldProgress(day, 0, sizes);
+        calendar.style.setProperty('--slide-center', fromCenter.toFixed(2) + 'px');
+        placeStack(0);
+        markCardOpen(true);
+        applyUnfoldProgress(day, 0, sizes);
         var started = 0;
+        var duration = 460;
         function follow(now) {
             if (!started) {
                 started = now;
             }
-            if (match) {
-                var center = parseFloat(calendar.style.getPropertyValue('--slide-center'));
-                if (!center) {
-                    center = calendar.clientHeight / 2;
-                }
-                placeStack(0);
-                var drift = pinTop - match.getBoundingClientRect().top;
-                if (Math.abs(drift) > 0.2) {
-                    calendar.style.setProperty('--slide-center', (center + drift).toFixed(2) + 'px');
-                    placeStack(0);
-                }
-            }
-            if (now - started < 560) {
+            var t = Math.min(1, (now - started) / duration);
+            var p = easeOutCubic(t);
+            applyUnfoldProgress(day, p, sizes);
+            calendar.style.setProperty('--slide-center', (fromCenter + (toCenter - fromCenter) * p).toFixed(2) + 'px');
+            placeStack(0);
+            if (t < 1) {
                 openTimer = window.requestAnimationFrame(follow);
                 return;
             }
             openTimer = 0;
-            recenterOpenedCard();
+            applyUnfoldProgress(day, 1, sizes);
+            calendar.classList.remove('is-unfolding', 'is-shut', 'is-measuring');
+            settleCards();
+            centerSlides();
+            placeStack(0);
+            endUnfold();
+            centerSlides();
+            placeStack(0);
         }
         openTimer = window.requestAnimationFrame(follow);
     }
@@ -728,6 +1393,7 @@
             placeStack(0);
             return;
         }
+        calendar.classList.add('is-animating');
         calendar.style.setProperty('--slide-center', from.toFixed(2) + 'px');
         placeStack(0);
         var started = 0;
@@ -736,8 +1402,7 @@
                 started = now;
             }
             var t = Math.min(1, (now - started) / 280);
-            var ease = 1 - Math.pow(1 - t, 3);
-            calendar.style.setProperty('--slide-center', (from + (to - from) * ease).toFixed(2) + 'px');
+            calendar.style.setProperty('--slide-center', (from + (to - from) * easeOutCubic(t)).toFixed(2) + 'px');
             placeStack(0);
             if (t < 1) {
                 openTimer = window.requestAnimationFrame(frame);
@@ -780,10 +1445,10 @@
             shift = lerp(0, step1, abs);
             opacity = lerp(1, vertical ? 0.46 : 0.5, abs);
             z = 30 - Math.round(abs * 8);
-        } else if (vertical && abs <= 2) {
-            scale = lerp(0.94, 0.88, abs - 1);
-            shift = lerp(step1, step2, abs - 1);
-            opacity = lerp(0.46, 0.28, abs - 1);
+        } else if (vertical && abs <= 2.45) {
+            scale = lerp(0.94, 0.88, Math.min(1, abs - 1));
+            shift = lerp(step1, step2, Math.min(1, abs - 1));
+            opacity = lerp(0.46, 0.22, Math.min(1, (abs - 1) / 1.45));
             z = 22 - Math.round((abs - 1) * 8);
         } else if (abs < 2) {
             scale = lerp(0.7, 0.7, abs - 1);
@@ -817,15 +1482,16 @@
         return Math.max(96, (calendar.clientWidth - 32 - (dayWidth * 0.7)) / 2);
     }
 
-    function restingShift(delta) {
-        if (frozenShift && Object.prototype.hasOwnProperty.call(frozenShift, delta)) {
+    function restingShift(delta, originIndex) {
+        var origin = originIndex == null ? slideIndex : originIndex;
+        if (originIndex == null && frozenShift && Object.prototype.hasOwnProperty.call(frozenShift, delta)) {
             return frozenShift[delta];
         }
         if (delta === 0) {
             return 0;
         }
         var vertical = calendar.classList.contains('is-vertical');
-        var current = slides[slideIndex];
+        var current = slides[origin];
         if (!current) {
             return 0;
         }
@@ -839,7 +1505,7 @@
         var edge = cardHalf(current, 1, vertical);
         var shift = 0;
         for (var step = 1; step <= abs; step += 1) {
-            var card = slides[slideIndex + (sign * step)];
+            var card = slides[origin + (sign * step)];
             if (!card) {
                 break;
             }
@@ -848,9 +1514,9 @@
                 if (step === 1) {
                     shift = -(current.offsetHeight / 2) - 5 - matchBottomFromCenter(card, scale);
                 } else {
-                    var previous = slides[slideIndex - (step - 1)];
+                    var previous = slides[origin - (step - 1)];
                     var previousScale = step === 2 ? 0.94 : (step === 3 ? 0.9 : 0.86);
-                    var previousTop = restingShift(-(step - 1)) - cardHalf(previous, previousScale, true);
+                    var previousTop = restingShift(-(step - 1), originIndex) - cardHalf(previous, previousScale, true);
                     var gap = step === 2 ? peekFar : 22;
                     shift = previousTop - gap + cardHalf(card, scale, true);
                 }
@@ -874,8 +1540,75 @@
         return lerp(restingShift(low), restingShift(high), visual - low);
     }
 
+    function flowOriginShift(cardIndex, visualIndex) {
+        var low = Math.max(0, Math.min(slides.length - 1, Math.floor(visualIndex)));
+        var high = Math.max(0, Math.min(slides.length - 1, Math.ceil(visualIndex)));
+        if (low === high) {
+            return restingShift(cardIndex - low, low);
+        }
+        return lerp(
+            restingShift(cardIndex - low, low),
+            restingShift(cardIndex - high, high),
+            visualIndex - Math.floor(visualIndex)
+        );
+    }
+
+    function flowScale(cardIndex, visualIndex, step1) {
+        var pose = stackPose(cardIndex - visualIndex, true, step1, step1);
+        return pose ? pose.scale : 0.88;
+    }
+
+    function separateFlowShifts(shifts, visualIndex, step1) {
+        var focus = Math.max(0, Math.min(slides.length - 1, Math.round(visualIndex)));
+        var focusSlide = slides[focus];
+        if (!focusSlide) {
+            return;
+        }
+        var focusScale = flowScale(focus, visualIndex, step1);
+        var focusTop = shifts[focus] - cardHalf(focusSlide, focusScale, true);
+        var focusBottom = shifts[focus] + cardHalf(focusSlide, focusScale, true);
+        var i;
+        for (i = focus - 1; i >= 0; i -= 1) {
+            var above = slides[i];
+            if (!above) {
+                break;
+            }
+            var aboveScale = flowScale(i, visualIndex, step1);
+            var matchBottom = shifts[i] + matchBottomFromCenter(above, aboveScale);
+            var limit = focusTop - 12;
+            if (matchBottom > limit) {
+                shifts[i] -= matchBottom - limit;
+            }
+            focusTop = shifts[i] - cardHalf(above, aboveScale, true);
+        }
+        for (i = focus + 1; i < slides.length; i += 1) {
+            var below = slides[i];
+            if (!below) {
+                break;
+            }
+            var belowScale = flowScale(i, visualIndex, step1);
+            var belowOpen = unfoldFromDistance(Math.abs(i - visualIndex));
+            var belowTop = shifts[i] - cardHalf(below, belowScale, true);
+            var peek = belowOpen < 0.28 ? (1 - (belowOpen / 0.28)) * 46 : 0;
+            var minTop = focusBottom + 12 - peek;
+            if (belowTop < minTop) {
+                shifts[i] += minTop - belowTop;
+            }
+            focusBottom = shifts[i] + cardHalf(below, belowScale, true);
+        }
+    }
+
+    function flowShiftMap(visualIndex, step1) {
+        var shifts = [];
+        slides.forEach(function (_slide, i) {
+            shifts[i] = flowOriginShift(i, visualIndex);
+        });
+        separateFlowShifts(shifts, visualIndex, step1);
+        return shifts;
+    }
+
     function parkHidden(slide, visual, vertical) {
-        var edge = vertical ? 2.2 : 1.35;
+        var edge = vertical ? 2.45 : 1.35;
         var parked = visual < 0 ? -edge : edge;
         var shift = shiftFor(parked).toFixed(2) + 'px';
         var scale = vertical ? '0.880' : '0.700';
@@ -883,11 +1616,11 @@
         slide.style.pointerEvents = 'none';
         slide.style.zIndex = '0';
         slide.style.transform = vertical
-            ? 'translate(-50%, calc(-50% + ' + shift + ')) scale(' + scale + ')'
-            : 'translate(calc(-50% + ' + shift + '), -50%) scale(' + scale + ')';
+            ? 'translate3d(-50%, calc(-50% + ' + shift + '), 0) scale(' + scale + ')'
+            : 'translate3d(calc(-50% + ' + shift + '), -50%, 0) scale(' + scale + ')';
     }
 
-    function placeStackVisual(visualIndex) {
+    function placeStackVisual(visualIndex, settleIndex, settleAmount) {
         if (!calendar.classList.contains('is-carousel')) {
             return;
         }
@@ -896,22 +1629,31 @@
             return;
         }
         var vertical = calendar.classList.contains('is-vertical');
+        if (vertical && calendar.classList.contains('is-flow')) {
+            syncFlowUnfold(visualIndex);
+        }
         var step1 = Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
+        var flowShifts = vertical && calendar.classList.contains('is-flow') ? flowShiftMap(visualIndex, step1) : null;
+        var blend = settleAmount == null ? 0 : Math.max(0, Math.min(1, settleAmount));
         slides.forEach(function (slide, i) {
             var visual = i - visualIndex;
             var pose = stackPose(visual, vertical, step1, step1);
-            if (!pose || (!vertical && Math.abs(visual) > 1.35) || (vertical && Math.abs(visual) > 2.2)) {
+            if (!pose || (!vertical && Math.abs(visual) > 1.35) || (vertical && Math.abs(visual) > 2.45)) {
                 parkHidden(slide, visual, vertical);
                 return;
             }
-            var shift = shiftFor(visual).toFixed(2) + 'px';
+            var shiftValue = flowShifts ? flowShifts[i] : shiftFor(visual);
+            if (blend > 0 && settleIndex != null) {
+                shiftValue = lerp(shiftValue, restingShift(i - settleIndex, settleIndex), blend);
+            }
+            var shift = shiftValue.toFixed(2) + 'px';
             var scale = vertical ? pose.scale : lerp(1.04, 0.7, Math.min(1, Math.abs(visual)));
             slide.style.opacity = pose.opacity.toFixed(3);
             slide.style.zIndex = String(pose.z);
             slide.style.pointerEvents = Math.abs(visual) <= 1.05 ? 'auto' : 'none';
             slide.style.transform = vertical
-                ? 'translate(-50%, calc(-50% + ' + shift + ')) scale(' + scale.toFixed(3) + ')'
-                : 'translate(calc(-50% + ' + shift + '), -50%) scale(' + scale.toFixed(3) + ')';
+                ? 'translate3d(-50%, calc(-50% + ' + shift + '), 0) scale(' + scale.toFixed(3) + ')'
+                : 'translate3d(calc(-50% + ' + shift + '), -50%, 0) scale(' + scale.toFixed(3) + ')';
         });
     }
 
@@ -925,22 +1667,30 @@
         }
         var vertical = calendar.classList.contains('is-vertical');
         var step1 = Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
+        if (drag && drag.step) {
+            step1 = drag.step;
+        }
         var progress = dragPx / step1;
+        var visualIndex = slideIndex - progress;
+        if (vertical && calendar.classList.contains('is-flow')) {
+            syncFlowUnfold(visualIndex);
+        }
+        var flowShifts = vertical && calendar.classList.contains('is-flow') ? flowShiftMap(visualIndex, step1) : null;
         slides.forEach(function (slide, i) {
-            var visual = (i - slideIndex) + progress;
+            var visual = i - visualIndex;
             var pose = stackPose(visual, vertical, step1, step1);
-            if (!pose || (!vertical && Math.abs(visual) > 1.35) || (vertical && Math.abs(visual) > 2.2)) {
+            if (!pose || (!vertical && Math.abs(visual) > 1.35) || (vertical && Math.abs(visual) > 2.45)) {
                 parkHidden(slide, visual, vertical);
                 return;
             }
-            var shift = shiftFor(visual).toFixed(2) + 'px';
+            var shift = (flowShifts ? flowShifts[i] : shiftFor(visual)).toFixed(2) + 'px';
             var scale = vertical ? pose.scale : lerp(1.04, 0.7, Math.min(1, Math.abs(visual)));
             slide.style.opacity = pose.opacity.toFixed(3);
             slide.style.zIndex = String(pose.z);
             slide.style.pointerEvents = Math.abs(visual) <= 1.05 ? 'auto' : 'none';
             slide.style.transform = vertical
-                ? 'translate(-50%, calc(-50% + ' + shift + ')) scale(' + scale.toFixed(3) + ')'
-                : 'translate(calc(-50% + ' + shift + '), -50%) scale(' + scale.toFixed(3) + ')';
+                ? 'translate3d(-50%, calc(-50% + ' + shift + '), 0) scale(' + scale.toFixed(3) + ')'
+                : 'translate3d(calc(-50% + ' + shift + '), -50%, 0) scale(' + scale.toFixed(3) + ')';
         });
     }
 
@@ -959,6 +1709,91 @@
         var max = Math.max(min, calendar.clientHeight - half);
         calendar.style.setProperty('--slide-center', Math.max(min, Math.min(max, center)) + 'px');
         calendar.classList.remove('is-fade-top', 'is-fade-bottom');
+        layoutDesktopJumpGap();
+    }
+
+    function clearDesktopJumpGap() {
+        var jump = document.getElementById('today-jump');
+        var actions = document.querySelector('.home-actions');
+        if (jump) {
+            jump.style.removeProperty('bottom');
+        }
+        if (actions) {
+            actions.style.removeProperty('transform');
+        }
+    }
+
+    function layoutDesktopJumpGap(prepareAway) {
+        var jump = document.getElementById('today-jump');
+        var actions = document.querySelector('.home-actions');
+        var home = document.querySelector('.home');
+        if (!jump || !actions || !home || home.classList.contains('is-editing')) {
+            clearDesktopJumpGap();
+            return;
+        }
+        if (window.innerWidth < 1101 || calendar.classList.contains('is-vertical') || !calendar.classList.contains('is-carousel')) {
+            clearDesktopJumpGap();
+            return;
+        }
+        var away = prepareAway || jump.classList.contains('is-on');
+        if (away && jump.classList.contains('is-on') && jump.style.bottom && !prepareAway) {
+            return;
+        }
+        var jumpTransition = jump.style.transition;
+        var actionsTransition = actions.style.transition;
+        jump.style.transition = 'none';
+        actions.style.transition = 'none';
+        if (away) {
+            home.classList.add('is-away');
+        }
+        clearDesktopJumpGap();
+        var stage = calendar.getBoundingClientRect();
+        var current = calendar.querySelector('.day.is-current');
+        var half = current ? ((current.offsetHeight * 1.04) / 2) + 12 : 180;
+        var min = half;
+        var max = Math.max(min, calendar.clientHeight - half);
+        var natural = Math.max(min, Math.min(max, (window.innerHeight / 2) - stage.top));
+        calendar.style.setProperty('--slide-center', natural + 'px');
+        if (!away) {
+            jump.style.transition = jumpTransition;
+            actions.style.transition = actionsTransition;
+            return;
+        }
+        var match = current ? (current.querySelector('.match') || current) : null;
+        var label = current ? current.querySelector('.day-label') : null;
+        var title = document.querySelector('.home h1');
+        if (!match || !title) {
+            jump.style.transition = jumpTransition;
+            actions.style.transition = actionsTransition;
+            return;
+        }
+        var gap = jump.getBoundingClientRect().top - match.getBoundingClientRect().bottom;
+        if (gap <= 0) {
+            jump.style.transition = jumpTransition;
+            actions.style.transition = actionsTransition;
+            return;
+        }
+        var need = gap;
+        var labelTop = (label || match).getBoundingClientRect().top;
+        var titleRoom = Math.max(0, labelTop - title.getBoundingClientRect().bottom - 16);
+        var bottomRoom = Math.max(0, window.innerHeight - actions.getBoundingClientRect().bottom - 16);
+        var drop = Math.min(need, bottomRoom);
+        var raise = Math.min(need - drop, titleRoom);
+        if (raise > 0) {
+            calendar.style.setProperty('--slide-center', (natural - raise).toFixed(2) + 'px');
+            placeStack(0);
+            placeNav();
+        }
+        var baseBottom = parseFloat(window.getComputedStyle(jump).bottom) || 76;
+        if (drop > 0) {
+            jump.style.bottom = (baseBottom - drop) + 'px';
+        }
+        void jump.offsetHeight;
+        jump.style.transition = jumpTransition;
+        actions.style.transition = actionsTransition;
+        if (drop > 0) {
+            actions.style.transform = 'translateY(' + drop.toFixed(2) + 'px)';
+        }
     }
 
     function recenterSoon() {
@@ -1022,12 +1857,20 @@
     }
 
     function currentMatchIndex() {
+        var holdMs = 2.5 * 60 * 60 * 1000;
+        var nowMs = Date.now();
+        var lastOnDay = -1;
         for (var i = 0; i < slides.length; i += 1) {
-            if (slides[i].getAttribute('data-date') === nextDay) {
+            if (slides[i].getAttribute('data-date') !== nextDay) {
+                continue;
+            }
+            lastOnDay = i;
+            var start = Number(slides[i].getAttribute('data-kickoff') || 0);
+            if (!start || nowMs < start + holdMs) {
                 return i;
             }
         }
-        return 0;
+        return lastOnDay >= 0 ? lastOnDay : 0;
     }
 
     function updateTodayJump() {
@@ -1035,17 +1878,24 @@
         if (!button) {
             return;
         }
-        var current = slides[slideIndex];
+        var index = sliding && slideTarget >= 0 ? slideTarget : slideIndex;
+        var current = slides[index];
         var away = !!current && current.getAttribute('data-date') !== nextDay;
         if (jumpingHome) {
             away = false;
         }
         var home = document.querySelector('.home');
         button.hidden = false;
-        button.classList.toggle('is-on', away);
-        button.setAttribute('aria-hidden', away ? 'false' : 'true');
         if (home) {
             home.classList.toggle('is-away', away);
+        }
+        if (away && (!button.classList.contains('is-on') || !button.style.bottom)) {
+            layoutDesktopJumpGap(true);
+        }
+        button.classList.toggle('is-on', away);
+        button.setAttribute('aria-hidden', away ? 'false' : 'true');
+        if (!away) {
+            layoutDesktopJumpGap();
         }
     }
 
@@ -1055,17 +1905,203 @@
             window.clearTimeout(jumpTimer);
             jumpTimer = 0;
         }
+        if (slideTimer) {
+            window.cancelAnimationFrame(slideTimer);
+            slideTimer = 0;
+        }
+        if (dragFrame) {
+            window.cancelAnimationFrame(dragFrame);
+            dragFrame = 0;
+        }
+        if (openTimer) {
+            window.cancelAnimationFrame(openTimer);
+            openTimer = 0;
+        }
+        sliding = false;
+        slideTarget = -1;
         calendar.classList.remove('is-rewinding');
         calendar.classList.remove('is-dragging');
-        frozenShift = null;
         jumpingHome = false;
-        endUnfold();
+    }
+
+    function stackStepSize() {
+        if (calendar.classList.contains('is-flow') && flowStep) {
+            return flowStep;
+        }
+        return Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
+    }
+
+    function visualFromDrag(offset) {
+        var step = drag && drag.step ? drag.step : stackStepSize();
+        return slideIndex - (offset / step);
+    }
+
+    function finishSlide(target) {
+        var day = slides[target];
+        var match = day ? (day.querySelector('.match') || day) : null;
+        var before = match ? match.getBoundingClientRect() : null;
+        slideIndex = target;
+        sliding = false;
+        slideTarget = -1;
+        motionOffset = 0;
+        if (calendar.classList.contains('is-vertical') && !shutTravel) {
+            beginFlowUnfold();
+        }
+        calendar.classList.add('is-dragging', 'is-animating');
+        layoutCarousel(true);
+        placeNav();
+        updateTodayJump();
+        if (!before || !match || reduceMotion) {
+            calendar.classList.remove('is-dragging');
+            placeStack(0);
+            settleVerticalTravel();
+            return;
+        }
+        var after = match.getBoundingClientRect();
+        var dx = before.left - after.left;
+        var dy = before.top - after.top;
+        if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) {
+            calendar.classList.remove('is-dragging');
+            placeStack(0);
+            settleVerticalTravel();
+            return;
+        }
+        var base = day.style.transform;
+        var started = 0;
+        function settle(now) {
+            if (!started) {
+                started = now;
+            }
+            var t = Math.min(1, (now - started) / 160);
+            var ease = 1 - Math.pow(1 - t, 3);
+            day.style.transform = 'translate3d(' + (dx * (1 - ease)).toFixed(2) + 'px, ' + (dy * (1 - ease)).toFixed(2) + 'px, 0) ' + base;
+            if (t < 1) {
+                slideTimer = window.requestAnimationFrame(settle);
+                return;
+            }
+            slideTimer = 0;
+            calendar.classList.remove('is-dragging');
+            placeStack(0);
+            placeNav();
+            settleVerticalTravel();
+        }
+        day.style.transform = 'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, 0) ' + base;
+        slideTimer = window.requestAnimationFrame(settle);
+    }
+
+    function settleVerticalTravel() {
+        if (!calendar.classList.contains('is-vertical')) {
+            shutTravel = false;
+            return;
+        }
+        if (shutTravel) {
+            shutTravel = false;
+            openSettledCard();
+            return;
+        }
+        endFlowUnfold();
+    }
+
+    function animateToSlide(index, startVisual) {
+        if (!calendar.classList.contains('is-carousel')) {
+            return;
+        }
+        if (index < 0 || index >= slides.length) {
+            placeStack(0);
+            updateTodayJump();
+            return;
+        }
+        if (index === slideIndex && (startVisual == null || Math.abs(startVisual - slideIndex) < 0.01)) {
+            motionOffset = 0;
+            calendar.classList.add('is-dragging');
+            placeStack(0);
+            calendar.classList.remove('is-dragging');
+            updateTodayJump();
+            if (calendar.classList.contains('is-vertical')) {
+                endFlowUnfold();
+            }
+            return;
+        }
+        cancelJump();
+        var from = startVisual == null ? slideIndex : startVisual;
+        var distance = Math.abs(index - from);
+        var farScroll = shutTravel;
+        shutTravel = calendar.classList.contains('is-vertical') && (farScroll || Math.round(distance) > 1);
+        if (calendar.classList.contains('is-vertical')) {
+            if (shutTravel) {
+                calendar.classList.remove('is-flow');
+                collapseForMotion();
+            } else {
+                beginFlowUnfold();
+            }
+        }
+        if (reduceMotion) {
+            shutTravel = false;
+            goToSlide(index, true);
+            return;
+        }
+        var duration = shutTravel
+            ? Math.max(300, Math.min(560, 220 + distance * 110))
+            : Math.max(280, Math.min(460, 220 + distance * 180));
+        var fromCenter = slideCenterValue();
+        var toCenter = fromCenter;
+        if (calendar.classList.contains('is-vertical')) {
+            centerSlides();
+            toCenter = slideCenterValue();
+            calendar.style.setProperty('--slide-center', fromCenter.toFixed(2) + 'px');
+            placeStackVisual(from);
+        }
+        sliding = true;
+        slideTarget = index;
+        updateTodayJump();
+        calendar.classList.add('is-dragging', 'is-animating');
+        var started = 0;
+        function ease(t) {
+            return 1 - Math.pow(1 - t, 3);
+        }
+        function frame(now) {
+            if (!started) {
+                started = now;
+            }
+            tickCollapse(now);
+            var t = Math.min(1, (now - started) / duration);
+            var p = ease(t);
+            if (calendar.classList.contains('is-vertical')) {
+                calendar.style.setProperty('--slide-center', (fromCenter + (toCenter - fromCenter) * p).toFixed(2) + 'px');
+            }
+            if (calendar.classList.contains('is-vertical') && !shutTravel) {
+                placeStackVisual(from + (index - from) * p, index, p);
+            } else {
+                placeStackVisual(from + (index - from) * p);
+            }
+            if (t < 1) {
+                slideTimer = window.requestAnimationFrame(frame);
+                return;
+            }
+            slideTimer = 0;
+            motionOffset = 0;
+            if (collapseAnim) {
+                finishCollapseNow();
+            }
+            if (index === slideIndex) {
+                sliding = false;
+                slideTarget = -1;
+                calendar.classList.remove('is-dragging');
+                placeStack(0);
+                updateTodayJump();
+                settleVerticalTravel();
+                return;
+            }
+            finishSlide(index);
+        }
+        slideTimer = window.requestAnimationFrame(frame);
     }
 
     function goToSlide(index, keepJump) {
         if (!keepJump) {
             cancelJump();
         }
+        frozenShift = null;
         if (!calendar.classList.contains('is-carousel')) {
             return;
         }
@@ -1080,10 +2116,20 @@
         centerSlides();
         placeNav();
         updateTodayJump();
+        if (calendar.classList.contains('is-vertical')) {
+            endFlowUnfold();
+        }
     }
 
     function moveSlide(step, keepJump) {
-        goToSlide(slideIndex + step, keepJump);
+        if (keepJump || reduceMotion) {
+            goToSlide(slideIndex + step, keepJump);
+            return;
+        }
+        if (sliding) {
+            return;
+        }
+        animateToSlide(slideIndex + step, slideIndex);
     }
 
     function jumpToCurrent() {
@@ -1098,7 +2144,7 @@
             jumpingHome = false;
             goToSlide(target, true);
             if (calendar.classList.contains('is-vertical')) {
-                openSettledCard();
+                endFlowUnfold();
             }
             return;
         }
@@ -1141,8 +2187,9 @@
         frozenShift = null;
         slideIndex = target;
         calendar.classList.remove('is-rewinding');
-        calendar.classList.add('is-dragging');
-        layoutCarousel();
+        calendar.classList.add('is-dragging', 'is-animating');
+        collapseForMotion();
+        layoutCarousel(true);
         if (!before || !match || reduceMotion) {
             calendar.classList.remove('is-dragging');
             placeStack(0);
@@ -1168,7 +2215,7 @@
             var ease = 1 - Math.pow(1 - t, 3);
             var x = (dx * (1 - ease)).toFixed(2);
             var y = (dy * (1 - ease)).toFixed(2);
-            day.style.transform = 'translate(' + x + 'px, ' + y + 'px) ' + base;
+            day.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0) ' + base;
             if (t < 1) {
                 jumpTimer = window.requestAnimationFrame(settle);
                 return;
@@ -1179,7 +2226,7 @@
             placeNav();
             openSettledCard();
         }
-        day.style.transform = 'translate(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px) ' + base;
+        day.style.transform = 'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, 0) ' + base;
         jumpTimer = window.requestAnimationFrame(settle);
     }
 
@@ -1195,8 +2242,58 @@
         calendar.classList.toggle('is-fade-bottom', overflow > 8 && calendar.scrollHeight - calendar.scrollTop - calendar.clientHeight > 4);
     }
 
+    function revealHome() {
+        var home = document.querySelector('.home');
+        if (!home || home.classList.contains('is-ready')) {
+            return;
+        }
+        home.classList.remove('is-booting');
+        home.classList.add('is-ready');
+    }
+
+    function waitForHomeReady() {
+        var home = document.querySelector('.home');
+        if (!home || !home.classList.contains('is-booting')) {
+            return;
+        }
+        var pending = 0;
+        var fontsDone = !(document.fonts && document.fonts.ready);
+        var revealed = false;
+        function maybeReveal() {
+            if (!revealed && pending <= 0 && fontsDone) {
+                revealed = true;
+                revealHome();
+            }
+        }
+        function track(img) {
+            if (!img || img.complete) {
+                return;
+            }
+            pending += 1;
+            function done() {
+                pending -= 1;
+                maybeReveal();
+            }
+            img.addEventListener('load', done);
+            img.addEventListener('error', done);
+        }
+        document.querySelectorAll('.brand-lockup img, #calendar .day.is-current img, #calendar .day.is-near img, #calendar .day.is-prev img, #calendar .day.is-next img').forEach(track);
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(function () {
+                fontsDone = true;
+                maybeReveal();
+            }).catch(function () {
+                fontsDone = true;
+                maybeReveal();
+            });
+        }
+        maybeReveal();
+        window.setTimeout(revealHome, 1100);
+    }
+
     showNext();
     updateFade();
+    waitForHomeReady();
     requestAnimationFrame(function () {
         showNext();
         updateFade();
@@ -1213,7 +2310,11 @@
     });
     window.addEventListener('resize', function () {
         updateFade();
+        clearDesktopJumpGap();
         centerSlides();
+        if (document.getElementById('today-jump') && document.getElementById('today-jump').classList.contains('is-on')) {
+            layoutDesktopJumpGap(true);
+        }
         placeStack(0);
         placeNav();
     });
@@ -1234,12 +2335,39 @@
         if (event.target.closest('.cal-nav, a, button, input, label')) {
             return;
         }
-        if (calendar.classList.contains('is-unfolding')) {
-            endUnfold();
-            centerSlides();
-            placeStack(0);
+        if (sliding && slideTarget >= 0) {
+            var pending = slideTarget;
+            cancelJump();
+            if (pending !== slideIndex) {
+                slideIndex = pending;
+                layoutCarousel();
+            } else {
+                placeStack(0);
+            }
         }
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, offset: 0 };
+        if (calendar.classList.contains('is-vertical') && (calendar.classList.contains('is-unfolding') || calendar.classList.contains('is-flow') || cardShut || collapseAnim || openTimer)) {
+            beginFlowUnfold();
+        } else if (calendar.classList.contains('is-unfolding') || cardShut || collapseAnim) {
+            collapseForMotion();
+        }
+        motionOffset = 0;
+        drag = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            moved: false,
+            offset: 0,
+            raw: 0,
+            far: false,
+            step: 0,
+            openStep: 0,
+            rawAtFar: 0,
+            visualAtFar: 0,
+            last: calendar.classList.contains('is-vertical') ? event.clientY : event.clientX,
+            lastTime: performance.now(),
+            started: performance.now(),
+            velocity: 0
+        };
         try {
             calendar.setPointerCapture(event.pointerId);
         } catch (err) {
@@ -1256,12 +2384,62 @@
         var primary = vertical ? dy : dx;
         var secondary = vertical ? dx : dy;
         if (Math.abs(primary) > 8 && Math.abs(primary) > Math.abs(secondary)) {
+            var now = performance.now();
+            var point = vertical ? event.clientY : event.clientX;
+            var dt = Math.max(8, now - drag.lastTime);
+            drag.velocity = (point - drag.last) / dt;
+            drag.last = point;
+            drag.lastTime = now;
             drag.moved = true;
-            drag.offset = primary;
-            calendar.classList.add('is-dragging');
-            placeStack(primary);
+            drag.raw = primary > 0 ? primary - 8 : primary + 8;
+            drag.offset = drag.raw;
+            if (vertical) {
+                event.preventDefault();
+                if (!drag.step) {
+                    if (!calendar.classList.contains('is-flow')) {
+                        beginFlowUnfold();
+                    }
+                    drag.step = Math.max(108, stackStepSize());
+                    drag.openStep = drag.step;
+                }
+                var step = drag.step;
+                var held = now - drag.started > 280;
+                var stillDragging = Math.abs(drag.velocity) < 0.35;
+                if (!drag.far && Math.abs(drag.raw) > drag.openStep * 1.08 && (held || (stillDragging && Math.abs(drag.raw) > drag.openStep * 1.2))) {
+                    drag.visualAtFar = slideIndex - (drag.raw / drag.openStep);
+                    drag.rawAtFar = drag.raw;
+                    drag.far = true;
+                    shutTravel = true;
+                    calendar.classList.remove('is-flow');
+                    collapseForMotion();
+                    drag.step = stackStepSize();
+                    step = drag.step;
+                }
+                if (drag.far) {
+                    drag.offset = (slideIndex - drag.visualAtFar) * drag.step + (drag.raw - drag.rawAtFar);
+                }
+                if (!drag.far) {
+                    beginFlowUnfold();
+                }
+                var maxSteps = drag.offset < 0
+                    ? Math.max(0, slides.length - 1 - slideIndex)
+                    : Math.max(0, slideIndex);
+                var maxDrag = step * (drag.far ? maxSteps + 0.28 : 1.08);
+                if (!drag.far) {
+                    maxDrag = step * 1.08;
+                }
+                if (drag.offset > maxDrag) {
+                    drag.offset = maxDrag;
+                } else if (drag.offset < -maxDrag) {
+                    drag.offset = -maxDrag;
+                }
+            }
+            motionOffset = drag.offset;
+            calendar.classList.add('is-dragging', 'is-animating');
+            placeStack(drag.offset);
+            queueMotionFrame();
         }
-    });
+    }, { passive: false });
 
     calendar.addEventListener('pointerup', function (event) {
         if (!drag || drag.id !== event.pointerId) {
@@ -1270,23 +2448,67 @@
         var dx = event.clientX - drag.x;
         var dy = event.clientY - drag.y;
         var moved = drag.moved;
+        var offset = drag.offset;
+        var velocity = drag.velocity || 0;
         var vertical = calendar.classList.contains('is-vertical');
+        var far = !!drag.far;
+        var step = drag.step || stackStepSize();
         drag = null;
-        calendar.classList.remove('is-dragging');
+        if (dragFrame) {
+            window.cancelAnimationFrame(dragFrame);
+            dragFrame = 0;
+        }
+        motionOffset = offset;
+        if (vertical && moved && !far) {
+            beginFlowUnfold();
+        }
         var delta = vertical ? dy : dx;
-        var threshold = Math.max(36, stackStep() * 0.22);
-        if (!moved || Math.abs(delta) < threshold) {
-            placeStack(0);
+        var threshold = Math.max(36, step * 0.28);
+        if (moved) {
+            placeStack(offset);
+        }
+        var flung = Math.abs(velocity) > 0.45 && Math.abs(delta) > 16 && Math.sign(velocity) === Math.sign(delta);
+        var visual = slideIndex - (offset / step);
+        if (!moved || (!far && Math.abs(delta) < threshold && !flung)) {
+            shutTravel = far;
+            animateToSlide(far ? Math.max(0, Math.min(slides.length - 1, Math.round(visual))) : slideIndex, visual);
             return;
         }
         suppressClick = true;
-        moveSlide(delta < 0 ? 1 : -1);
+        var target = slideIndex + (delta < 0 ? 1 : -1);
+        if (vertical && far) {
+            target = Math.round(visual);
+            if (flung && target === slideIndex) {
+                target = slideIndex + (delta < 0 ? 1 : -1);
+            }
+            target = Math.max(0, Math.min(slides.length - 1, target));
+            shutTravel = true;
+        } else if (vertical) {
+            target = Math.max(slideIndex - 1, Math.min(slideIndex + 1, Math.round(visual)));
+            if (flung && target === slideIndex) {
+                target = slideIndex + (delta < 0 ? 1 : -1);
+            }
+            target = Math.max(0, Math.min(slides.length - 1, target));
+            shutTravel = false;
+        }
+        animateToSlide(target, visual);
     });
 
     calendar.addEventListener('pointercancel', function () {
+        var offset = drag ? drag.offset : 0;
+        var far = !!(drag && drag.far);
+        var step = drag && drag.step ? drag.step : stackStepSize();
         drag = null;
-        calendar.classList.remove('is-dragging');
-        placeStack(0);
+        if (dragFrame) {
+            window.cancelAnimationFrame(dragFrame);
+            dragFrame = 0;
+        }
+        motionOffset = offset;
+        if (calendar.classList.contains('is-vertical') && offset && !far) {
+            beginFlowUnfold();
+        }
+        shutTravel = far;
+        animateToSlide(far ? Math.max(0, Math.min(slides.length - 1, Math.round(slideIndex - (offset / step)))) : slideIndex, slideIndex - (offset / step));
     });
 
     calendar.addEventListener('click', function (event) {
@@ -1311,7 +2533,7 @@
         }
         event.preventDefault();
         event.stopPropagation();
-        goToSlide(index);
+        animateToSlide(index, slideIndex);
     }, true);
 
     calendar.addEventListener('wheel', function (event) {
@@ -1326,7 +2548,7 @@
             return;
         }
         event.preventDefault();
-        wheelLock = Date.now() + (reduceMotion ? 0 : 420);
+        wheelLock = Date.now() + (reduceMotion ? 0 : 480);
         moveSlide(delta > 0 ? 1 : -1);
     }, { passive: false });
 

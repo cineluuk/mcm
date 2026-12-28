@@ -9,6 +9,117 @@
         return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     }
 
+    function photoLevel(id, min, max) {
+        var field = document.getElementById(id);
+        var value = field ? Number(field.value) : 100;
+        if (!isFinite(value)) {
+            value = 100;
+        }
+        return Math.max(min, Math.min(max, value)) / 100;
+    }
+
+    function photoBrightness() {
+        return photoLevel('brightness', 40, 160);
+    }
+
+    window.mcmFitPhotoContain = function (img, canvas, zoom, setScale) {
+        if (!img || !canvas || !img.naturalWidth || !canvas.width || !canvas.height) {
+            return 1;
+        }
+        var canvasRatio = canvas.width / canvas.height;
+        var imageRatio = img.naturalWidth / img.naturalHeight;
+        var scale = 1;
+        if (imageRatio > canvasRatio) {
+            scale = (canvas.width / imageRatio) / canvas.height;
+        } else {
+            scale = (canvas.height * imageRatio) / canvas.width;
+        }
+        scale = Math.max(0.2, Math.min(1, scale));
+        if (typeof setScale === 'function') {
+            setScale(scale);
+        }
+        if (zoom) {
+            zoom.min = String(Math.max(20, Math.round(scale * 100)));
+            zoom.value = String(Math.round(scale * 100));
+        }
+        return scale;
+    };
+
+    function photoSaturation() {
+        return photoLevel('saturation', 0, 200);
+    }
+
+    function clampByte(value) {
+        return Math.max(0, Math.min(255, Math.round(value)));
+    }
+
+    function applyPhotoTone(ctx, canvas) {
+        var brightness = photoBrightness();
+        var saturation = photoSaturation();
+        var image;
+        var data;
+        var i;
+        var r;
+        var g;
+        var b;
+        var gray;
+        if (brightness === 1 && saturation === 1) {
+            return;
+        }
+        try {
+            image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        } catch (err) {
+            return;
+        }
+        data = image.data;
+        for (i = 0; i < data.length; i += 4) {
+            r = data[i];
+            g = data[i + 1];
+            b = data[i + 2];
+            if (saturation !== 1) {
+                gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                r = gray + (r - gray) * saturation;
+                g = gray + (g - gray) * saturation;
+                b = gray + (b - gray) * saturation;
+            }
+            if (brightness !== 1) {
+                r *= brightness;
+                g *= brightness;
+                b *= brightness;
+            }
+            data[i] = clampByte(r);
+            data[i + 1] = clampByte(g);
+            data[i + 2] = clampByte(b);
+        }
+        ctx.putImageData(image, 0, 0);
+    }
+
+    window.mcmDrawPhoto = function (ctx, img, canvas, config, coverSize) {
+        ctx.fillStyle = '#111111';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (config.fixed) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        } else {
+            var frame = coverSize();
+            ctx.drawImage(img, frame.x, frame.y, frame.width, frame.height);
+        }
+        applyPhotoTone(ctx, canvas);
+    };
+
+    window.mcmBindPhotoBrightness = function (draw) {
+        if (typeof draw !== 'function') {
+            return;
+        }
+        ['brightness', 'saturation'].forEach(function (id) {
+            var field = document.getElementById(id);
+            if (!field) {
+                return;
+            }
+            field.addEventListener('input', draw);
+            field.addEventListener('change', draw);
+        });
+    };
+
     window.mcmPhotoGesture = function (canvas, handlers) {
         var pointers = new Map();
         var drag = null;

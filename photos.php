@@ -37,6 +37,13 @@ if ($matchId > 0) {
 $error = '';
 $ajax = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ajax && !isset($_FILES['photo'])) {
+    http_response_code(400);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => t('upload_fail')], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['photo'])) {
     if (!csrf_ok()) {
         $error = t('photo_resend');
@@ -87,31 +94,25 @@ if ($match === null) {
 } else {
     $images = photos_for_match((int) $match['id'], (string) $match['kickoff_at'], $user);
 }
+$images = array_slice($images, 0, gallery_visible_limit());
 
 page_start(t('gallery'), false);
 ?>
 <div class="photos-page">
 <?php render_brand_head($user, false); ?>
 <?php render_gallery_title($user); ?>
+<div data-gallery-live="page">
 <?php if ($images === []): ?>
     <p class="empty"><?= $match === null ? h(t('no_photos')) : h(t('no_match_photos')) ?></p>
 <?php else: ?>
     <div class="grid gallery-pick">
-        <?php foreach ($images as $img): ?>
-            <?php $filename = basename($img); ?>
-            <span class="item">
-                <img src="/uploads/processed/<?= h(rawurlencode($filename)) ?>" alt="" loading="lazy">
-            </span>
+        <?php foreach ($images as $index => $img): ?>
+            <?php render_gallery_page_item(basename($img), (int) $index); ?>
         <?php endforeach; ?>
     </div>
 <?php endif; ?>
 </div>
-<script>
-setTimeout(function () {
-    if (document.visibilityState === 'visible') {
-        window.location.reload();
-    }
-}, 15000);
-</script>
+</div>
 <?php
+render_gallery_live_script($match === null ? '/photos.php' : '/photos.php?match=' . (int) $match['id'], 'page', $match === null ? 0 : (int) $match['id']);
 page_end('photos');

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/i18n.php';
 
-function club_icon_url(string $slug, int $size = 384): string
+function club_icon_url(string $slug, int $size = 64): string
 {
     $size = max(32, min(512, $size));
 
@@ -78,17 +78,28 @@ function swiss_team_maps(): array
         if ($nameFold !== '') {
             $byFold[$nameFold] = $slug;
         }
+        $nameSlug = substr(preg_replace('/[^a-z0-9]+/', '', mb_strtolower((string) ($team['name'] ?? ''), 'UTF-8')) ?? '', 0, 24);
+        if ($nameSlug !== '') {
+            $byFold[$nameSlug] = $slug;
+        }
     }
     $maps = ['slug' => $bySlug, 'fold' => $byFold];
 
     return $maps;
 }
 
-function swiss_team_logo(string $club): ?string
+function swiss_team_logo(string $club, int $size = 64): ?string
 {
     $team = swiss_team($club);
+    if ($team === null) {
+        return null;
+    }
+    $slug = (string) ($team['slug'] ?? '');
+    if ($slug === '') {
+        return (string) $team['logo'];
+    }
 
-    return $team === null ? null : (string) $team['logo'];
+    return club_icon_url($slug, $size);
 }
 
 function swiss_team_name(string $club): ?string
@@ -252,6 +263,11 @@ function club_players(string $club): array
         $players[] = $player;
     }
 
+    $hidden = club_player_hidden($slug);
+    $players = array_values(array_filter($players, static function (array $player) use ($hidden): bool {
+        return !isset($hidden[(string) $player['id']]);
+    }));
+
     $edits = club_player_edits($slug);
     foreach ($players as $index => $player) {
         $edit = $edits[(string) $player['id']] ?? null;
@@ -278,6 +294,19 @@ function club_players(string $club): array
     });
 
     return $players;
+}
+
+function club_player_hidden(string $slug): array
+{
+    require_once __DIR__ . '/db.php';
+    $stmt = db()->prepare('SELECT player_id FROM mcm_player_hidden WHERE club = :club');
+    $stmt->execute(['club' => $slug]);
+    $hidden = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $hidden[(string) $row['player_id']] = true;
+    }
+
+    return $hidden;
 }
 
 function club_player_edits(string $slug): array
@@ -361,13 +390,27 @@ function add_club_player(string $club, string $name, int $number, array $file): 
         return t('player_save_fail');
     }
 
-    $photoError = store_player_photo($id, $file);
+    $photoError = store_player_photo($id, $file, false);
     if ($photoError !== '') {
         db()->prepare('DELETE FROM mcm_players WHERE id = :id')->execute(['id' => $id]);
         return $photoError;
     }
 
     return '';
+}
+
+function player_initials(string $name): string
+{
+    $parts = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY);
+    if (!is_array($parts) || $parts === []) {
+        return '';
+    }
+    $letters = '';
+    foreach (array_slice($parts, 0, 2) as $part) {
+        $letters .= mb_substr($part, 0, 1);
+    }
+
+    return mb_strtoupper($letters);
 }
 
 function player_fields_error(string $name, int $number): string
@@ -444,6 +487,59 @@ function update_club_player(string $club, string $playerId, string $name, int $n
     }
 
     return $photoError;
+}
+
+function delete_club_player(string $club, string $playerId): string
+{
+    $slug = club_ref($club);
+    if ($slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
+        return t('club_missing');
+    }
+    if (preg_match('/^(?:local-)?\d{1,12}$/', $playerId) !== 1) {
+        return t('player_missing');
+    }
+    if (club_player_by_id($club, $playerId) === null) {
+        return t('player_missing');
+    }
+
+    require_once __DIR__ . '/db.php';
+    if (preg_match('/^local-(\d{1,12})$/', $playerId, $local) === 1) {
+        $id = (int) $local[1];
+        $owned = db()->prepare('SELECT id FROM mcm_players WHERE id = :id AND club = :club');
+        $owned->execute(['id' => $id, 'club' => $slug]);
+        if ($owned->fetch() === false) {
+            return t('player_missing');
+        }
+        db()->prepare('DELETE FROM mcm_players WHERE id = :id AND club = :club')->execute([
+            'id' => $id,
+            'club' => $slug,
+        ]);
+        $photo = __DIR__ . '/uploads/players/local-' . $id . '.jpg';
+        if (is_file($photo)) {
+            unlink($photo);
+        }
+
+        return '';
+    }
+
+    $driver = (string) db()->getAttribute(PDO::ATTR_DRIVER_NAME);
+    $hideSql = $driver === 'sqlite'
+        ? 'INSERT OR IGNORE INTO mcm_player_hidden (club, player_id) VALUES (:club, :player_id)'
+        : 'INSERT IGNORE INTO mcm_player_hidden (club, player_id) VALUES (:club, :player_id)';
+    db()->prepare($hideSql)->execute([
+        'club' => $slug,
+        'player_id' => $playerId,
+    ]);
+    db()->prepare('DELETE FROM mcm_player_edits WHERE club = :club AND player_id = :player_id')->execute([
+        'club' => $slug,
+        'player_id' => $playerId,
+    ]);
+    $editPhoto = __DIR__ . '/uploads/players/edit-' . $playerId . '.jpg';
+    if (is_file($editPhoto)) {
+        unlink($editPhoto);
+    }
+
+    return '';
 }
 
 function save_club_player_edit(string $slug, string $playerId, string $name, int $number, int $hasPhoto): void
@@ -558,12 +654,14 @@ function cineluuk_api_get(string $path): ?string
     }
 
     require_once __DIR__ . '/db.php';
-    $key = trim((string) (mcm_config()['club_api_key'] ?? ''));
-    if ($key === '') {
+    $cfg = mcm_config();
+    $key = trim((string) ($cfg['api_key'] ?? $cfg['football_key'] ?? $cfg['club_api_key'] ?? ''));
+    $base = rtrim(trim((string) ($cfg['api_base'] ?? 'https://api.cineluuk.ch')), '/');
+    if ($key === '' || $base === '' || !str_starts_with($base, 'https://')) {
         return null;
     }
 
-    $ch = curl_init('https://api.cineluuk.ch' . $path);
+    $ch = curl_init($base . $path);
     if ($ch === false) {
         return null;
     }
@@ -788,6 +886,30 @@ function league_rank(string $league): int
     }
 
     return 9;
+}
+
+function swiss_stadiums(): array
+{
+    $byName = [];
+    foreach (swiss_teams() as $team) {
+        $name = trim((string) ($team['stadium'] ?? ''));
+        if ($name === '') {
+            continue;
+        }
+        if (!isset($byName[$name])) {
+            $byName[$name] = [
+                'name' => $name,
+                'league' => (string) ($team['league'] ?? ''),
+                'clubs' => [],
+            ];
+        }
+        $club = trim((string) ($team['name'] ?? ''));
+        if ($club !== '' && !in_array($club, $byName[$name]['clubs'], true)) {
+            $byName[$name]['clubs'][] = $club;
+        }
+    }
+
+    return array_values($byName);
 }
 
 function sort_swiss_teams(array $teams): array

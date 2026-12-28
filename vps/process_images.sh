@@ -19,12 +19,15 @@ LOG_PREFIX="[mcm-photo]"
 ONCE=0
 LUT_SYNC_EVERY=180
 LAST_LUT_SYNC=0
+PENDING_RETRY_EVERY=20
+LAST_PENDING_RETRY=0
+STAMP_DIR="$OUTPUT/.uploaded"
 
 if [ "${1:-}" = "--once" ]; then
     ONCE=1
 fi
 
-mkdir -p "$OUTPUT" "$INPUT_CLUBS" "$LUTS"
+mkdir -p "$OUTPUT" "$INPUT_CLUBS" "$LUTS" "$STAMP_DIR"
 
 exec 9>"$LOCK"
 if ! flock -n 9; then
@@ -161,14 +164,166 @@ apply_lut() {
     fi
 }
 
+resize_gallery_jpeg() {
+    local src="$1"
+    local max=2560
+    local width height tmp
+    [ -f "$src" ] || return 1
+    width=$(identify -format '%w' "$src" 2>/dev/null || echo 0)
+    height=$(identify -format '%h' "$src" 2>/dev/null || echo 0)
+    if [ "$width" -le "$max" ] && [ "$height" -le "$max" ]; then
+        return 0
+    fi
+    tmp="${src%.jpg}.resize.jpg"
+    if command -v convert >/dev/null 2>&1; then
+        if convert "$src" -auto-orient -resize "${max}x${max}>" -quality 88 "$tmp" && [ -f "$tmp" ]; then
+            mv "$tmp" "$src"
+            rm -f "$(stamp_path "$src")"
+            log "JPEG verkleinert auf max. ${max}px: $(basename "$src")"
+            return 0
+        fi
+    elif command -v ffmpeg >/dev/null 2>&1; then
+        if ffmpeg -y -loglevel error -i "$src" -vf "scale='min(${max},iw)':'min(${max},ih)':force_original_aspect_ratio=decrease" -q:v 3 -frames:v 1 "$tmp" && [ -f "$tmp" ]; then
+            mv "$tmp" "$src"
+            rm -f "$(stamp_path "$src")"
+            log "JPEG verkleinert auf max. ${max}px: $(basename "$src")"
+            return 0
+        fi
+    fi
+    rm -f "$tmp"
+    log "JPEG-Verkleinerung fehlgeschlagen: $(basename "$src")"
+    return 1
+}
+
+stamp_path() {
+    echo "$STAMP_DIR/$(basename "$1")"
+}
+
+mark_uploaded() {
+    mkdir -p "$STAMP_DIR"
+    touch "$(stamp_path "$1")"
+}
+
+remote_jpeg_size() {
+    local remote_name="$1"
+    python3 - "$ENV_FILE" "${FTP_REMOTE_DIR:-/uploads/processed}" "$remote_name" <<'PY'
+import ftplib
+import ssl
+import sys
+from pathlib import Path
+
+env_file, remote_dir, remote_name = sys.argv[1], sys.argv[2], sys.argv[3]
+values = {}
+path = Path(env_file)
+if path.is_file():
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+
+host = values.get("FTP_HOST", "")
+user = values.get("FTP_USER", "")
+password = values.get("FTP_PASS", "")
+if not host or not user or not password:
+    print(-1)
+    raise SystemExit(0)
+
+remote = remote_dir.rstrip("/") + "/" + remote_name
+try:
+    ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=30)
+    ftp.connect(host, 21)
+    ftp.login(user, password)
+    ftp.prot_p()
+    ftp.set_pasv(True)
+    ftp.voidcmd("TYPE I")
+    size = ftp.size(remote)
+    print(size if size is not None else -1)
+    ftp.quit()
+except Exception:
+    print(-1)
+PY
+}
+
+gallery_has_file() {
+    local src="$1"
+    local local_size remote_size
+    [ -f "$src" ] || return 1
+    have_ftp || return 1
+    if [ -f "$(stamp_path "$src")" ]; then
+        return 0
+    fi
+    local_size=$(stat -c%s "$src" 2>/dev/null || echo 0)
+    remote_size=$(remote_jpeg_size "$(basename "$src")" 2>/dev/null || echo -1)
+    if [ "$local_size" -gt 0 ] && [ "$remote_size" = "$local_size" ]; then
+        mark_uploaded "$src"
+        return 0
+    fi
+    return 1
+}
+
 upload_gallery() {
     local src="$1"
     local remote_dir="${FTP_REMOTE_DIR:-/uploads/processed}"
     have_ftp || {
         log "Kein FTP konfiguriert. JPG bleibt nur auf dem VPS."
-        return 0
+        return 1
     }
-    lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "cd $remote_dir; put '$src'; bye"
+    if ! lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "cd $remote_dir; put '$src'; bye"; then
+        return 1
+    fi
+    if gallery_has_file "$src"; then
+        mark_uploaded "$src"
+        return 0
+    fi
+    log "Upload nicht bestätigt: $(basename "$src")"
+    return 1
+}
+
+finish_if_uploaded() {
+    local file="$1"
+    local out="$2"
+    local label="$3"
+    if gallery_has_file "$out"; then
+        rm -f "$file" || true
+        log "Bereits in der Galerie: $label"
+        return 0
+    fi
+    log "Upload erneut versuchen: $(basename "$out")"
+    if ! upload_gallery "$out"; then
+        log "Upload fehlgeschlagen: $(basename "$out")"
+        return 1
+    fi
+    log "Upload zur Gallery: $(basename "$out")"
+    rm -f "$file" || true
+    return 0
+}
+
+retry_pending_uploads() {
+    local now src
+    now=$(date +%s)
+    if [ $((now - LAST_PENDING_RETRY)) -lt "$PENDING_RETRY_EVERY" ]; then
+        return 0
+    fi
+    LAST_PENDING_RETRY=$now
+    have_ftp || return 0
+
+    shopt -s nullglob
+    for src in "$OUTPUT"/*.jpg "$OUTPUT"/*.JPG "$OUTPUT"/*.jpeg "$OUTPUT"/*.JPEG; do
+        [ -f "$src" ] || continue
+        resize_gallery_jpeg "$src" || true
+        if gallery_has_file "$src"; then
+            continue
+        fi
+        log "Upload erneut versuchen: $(basename "$src")"
+        if upload_gallery "$src"; then
+            log "Upload zur Gallery: $(basename "$src")"
+        else
+            log "Upload fehlgeschlagen: $(basename "$src")"
+        fi
+    done
+    shopt -u nullglob
 }
 
 next_ready_file() {
@@ -193,9 +348,9 @@ process_one() {
     start=$(date +%s)
 
     if [ -f "$out" ]; then
-        log "Bereits verarbeitet: $slug/$filename"
-        rm -f "$file" || true
-        return 0
+        resize_gallery_jpeg "$out" || true
+        finish_if_uploaded "$file" "$out" "$slug/$filename"
+        return $?
     fi
 
     iso=$(read_iso "$file")
@@ -216,6 +371,7 @@ process_one() {
     if command -v exiftool >/dev/null 2>&1; then
         exiftool -overwrite_original -TagsFromFile "$file" -all:all "$out" >/dev/null || true
     fi
+    resize_gallery_jpeg "$out" || true
 
     if ! upload_gallery "$out"; then
         log "Upload fehlgeschlagen: $name.jpg"
@@ -248,6 +404,7 @@ while true; do
         process_queue
         continue
     fi
+    retry_pending_uploads || true
     sync_luts || true
     if [ "$ONCE" -eq 1 ]; then
         log "Keine fertige RAW-Datei gefunden."

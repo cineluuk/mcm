@@ -166,6 +166,17 @@
         return true;
     }
 
+    function setPanelOpen(panel, open) {
+        if (!panel) {
+            return;
+        }
+        panel.hidden = false;
+        panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+        if ('inert' in panel) {
+            panel.inert = !open;
+        }
+    }
+
     function setTimeOpen(open) {
         if (!timeRoot || !timePanel || !timeToggle) {
             return;
@@ -176,7 +187,7 @@
         timeOpen = open;
         timeRoot.classList.toggle('is-open', open);
         timeToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        timePanel.hidden = !open;
+        setPanelOpen(timePanel, open);
         if (open) {
             closeOthers(timePicker);
             window.requestAnimationFrame(function () {
@@ -341,6 +352,7 @@
         }
         hourWheel = new TimeWheel(timeHour, 23);
         minuteWheel = new TimeWheel(timeMinute, 59);
+        setPanelOpen(timePanel, false);
         syncTimeInputMode();
         paintTimeInput();
         timePicker = {
@@ -397,6 +409,7 @@
         this.panel = root.querySelector('.when-panel');
         this.open = false;
         this.view = parseDate(this.field.value) || new Date();
+        setPanelOpen(this.panel, false);
         this.bind();
         this.sync();
     }
@@ -441,7 +454,7 @@
         this.open = open;
         this.root.classList.toggle('is-open', open);
         this.trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-        this.panel.hidden = !open;
+        setPanelOpen(this.panel, open);
         if (open) {
             closeOthers(this);
             this.sync();
@@ -487,9 +500,9 @@
         var selected = this.field.value;
         var today = todayValue();
         var html = '<div class="when-cal-head">';
-        html += '<button type="button" class="when-nav" data-month="-1" aria-label="' + (i18n.prev_month || 'Vorheriger Monat') + '">‹</button>';
+        html += '<button type="button" class="when-nav when-nav-prev" data-month="-1" aria-label="' + (i18n.prev_month || 'Vorheriger Monat') + '"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M14.5 6L8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>';
         html += '<strong>' + months[month] + ' ' + year + '</strong>';
-        html += '<button type="button" class="when-nav" data-month="1" aria-label="' + (i18n.next_month || 'Nächster Monat') + '">›</button>';
+        html += '<button type="button" class="when-nav when-nav-next" data-month="1" aria-label="' + (i18n.next_month || 'Nächster Monat') + '"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>';
         html += '</div><div class="when-week">';
         weekdays.forEach(function (day) {
             html += '<span>' + day + '</span>';

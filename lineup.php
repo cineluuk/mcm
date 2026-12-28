@@ -44,10 +44,7 @@ echo graphic_font_face_css($club, 'lineup');
     <canvas id="preview" class="preview" width="<?= (int) $outputSize['width'] ?>" height="<?= (int) $outputSize['height'] ?>"></canvas>
     </div>
     <div class="graphic-controls">
-    <div class="photo-adjust">
-        <label for="zoom"><?= h(t('zoom')) ?></label>
-        <input id="zoom" type="range" min="100" max="250" value="100">
-    </div>
+    <?php render_photo_adjust(); ?>
     <div class="player-fields">
         <section>
         <h2><?= h(t('starting_eleven')) ?></h2>
@@ -61,7 +58,7 @@ echo graphic_font_face_css($club, 'lineup');
 
         <section>
         <h2><?= h(t('substitutes')) ?></h2>
-        <?php for ($i = 0; $i < 7; $i++): ?>
+        <?php for ($i = 0; $i < 9; $i++): ?>
             <div class="lineup-player">
             <?php render_player_picker('s' . $i, t('sub_n', ['n' => (string) ($i + 1)])); ?>
             <button class="captain-btn" type="button" data-captain-btn data-player="s<?= $i ?>" aria-label="<?= h(t('captain_mark')) ?>" aria-pressed="false">C</button>
@@ -75,20 +72,26 @@ echo graphic_font_face_css($club, 'lineup');
     </div>
     <script>
         window.MCM_LINEUP = {
-            photo: <?= json_encode('/uploads/processed/' . rawurlencode($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= json_encode(gallery_photo_url($photo), JSON_UNESCAPED_SLASHES) ?>,
             fixed: false,
             style: <?= json_encode(graphic_text_style($club, 'lineup'), JSON_UNESCAPED_UNICODE) ?>,
-            match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>
+            match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>,
+            samples: {
+                captain: <?= json_encode(t('sample_player_1'), JSON_UNESCAPED_UNICODE) ?>,
+                subCaptain: <?= json_encode(t('sample_sub_1'), JSON_UNESCAPED_UNICODE) ?>,
+                captainNumber: '9',
+                subCaptainNumber: '12'
+            }
         };
     </script>
     <script>
         window.MCM_PLAYERS = <?= json_encode(club_players((string) $user['club']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     </script>
-    <script src="/js/players.js?v=11"></script>
-    <script src="/js/save-graphic.js?v=6"></script>
-    <script src="/js/photo-gesture.js?v=2"></script>
-    <script src="/js/graphic-text.js?v=4"></script>
-    <script src="/js/lineup.js?v=15"></script>
+    <script src="/js/players.js?v=26"></script>
+    <script src="/js/save-graphic.js?v=8"></script>
+    <script src="/js/photo-gesture.js?v=6"></script>
+    <script src="/js/graphic-text.js?v=12"></script>
+    <script src="/js/lineup.js?v=28"></script>
 <?php endif; ?>
 </div>
 <?php

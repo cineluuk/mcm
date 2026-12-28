@@ -49,20 +49,23 @@ echo graphic_font_face_css($club, 'goal');
     <canvas id="preview" class="preview" width="<?= (int) $outputSize['width'] ?>" height="<?= (int) $outputSize['height'] ?>"></canvas>
     </div>
     <div class="graphic-controls">
-    <div class="photo-adjust">
-        <label for="zoom"><?= h(t('zoom')) ?></label>
-        <input id="zoom" type="range" min="100" max="250" value="100">
-    </div>
+    <?php render_photo_adjust(); ?>
     <label for="scorer"><?= h(t('scorer')) ?></label>
     <?php render_player_picker('scorer', t('name')); ?>
 
     <label for="minute"><?= h(t('minute')) ?></label>
-    <input id="minute" type="text" inputmode="numeric" maxlength="6" placeholder="23">
+    <div class="club-picker minute-picker" data-minute-picker>
+        <div class="club-trigger">
+            <input class="club-query minute-query" id="minute" type="text" maxlength="7" value="" placeholder="" autocomplete="off" spellcheck="false" inputmode="text" aria-label="<?= h(t('minute')) ?>" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"></path></svg>
+        </div>
+        <div class="club-menu minute-menu" role="listbox" hidden></div>
+    </div>
 
     <div class="score-row">
         <div>
             <label for="home"><?= h(t('home')) ?></label>
-            <input id="home" type="text" inputmode="numeric" maxlength="2" value="1">
+            <input id="home" type="text" inputmode="numeric" maxlength="2" value="0">
         </div>
         <span>:</span>
         <div>
@@ -76,7 +79,7 @@ echo graphic_font_face_css($club, 'goal');
     </div>
     <script>
         window.MCM_GOAL = {
-            photo: <?= json_encode('/uploads/processed/' . rawurlencode($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= json_encode(gallery_photo_url($photo), JSON_UNESCAPED_SLASHES) ?>,
             fixed: false,
             style: <?= json_encode(graphic_text_style($club, 'goal'), JSON_UNESCAPED_UNICODE) ?>,
             match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>
@@ -85,11 +88,11 @@ echo graphic_font_face_css($club, 'goal');
     <script>
         window.MCM_PLAYERS = <?= json_encode(club_players((string) $user['club']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     </script>
-    <script src="/js/players.js?v=11"></script>
-    <script src="/js/save-graphic.js?v=6"></script>
-    <script src="/js/photo-gesture.js?v=2"></script>
-    <script src="/js/graphic-text.js?v=3"></script>
-    <script src="/js/goal.js?v=10"></script>
+    <script src="/js/players.js?v=26"></script>
+    <script src="/js/save-graphic.js?v=8"></script>
+    <script src="/js/photo-gesture.js?v=6"></script>
+    <script src="/js/graphic-text.js?v=12"></script>
+    <script src="/js/goal.js?v=17"></script>
 <?php endif; ?>
 </div>
 <?php

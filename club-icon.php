@@ -15,7 +15,7 @@ if (!isset($maps['slug'][$slug])) {
     exit;
 }
 
-$size = (int) ($_GET['size'] ?? 384);
+$size = (int) ($_GET['size'] ?? 64);
 $file = club_icon_sized_file($slug, $size);
 if ($file === null) {
     http_response_code(404);

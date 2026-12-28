@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/ui.php';
+require_once __DIR__ . '/clubs.php';
 
 $kinds = [
     'pause' => ['title' => t('halftime_score'), 'badge' => t('badge_half'), 'file' => 'halbzeit.jpg'],
@@ -34,6 +35,18 @@ $images = photos_for_match($id, (string) $match['kickoff_at'], $user);
 $photo = selected_processed_photo($images);
 $pageUrl = '/score.php?id=' . $id . '&kind=' . rawurlencode($kind);
 $outputSize = graphic_output_size($club, $kind);
+$sides = preg_split('/\s+[–—-]\s+/u', (string) $match['title'], 2) ?: [];
+$homeClub = trim((string) ($sides[0] ?? ''));
+$awayClub = trim((string) ($sides[1] ?? ''));
+$ownRef = club_ref((string) $user['club']);
+$ownSide = ($awayClub !== '' && club_ref($awayClub) === $ownRef) ? 'away' : 'home';
+$ownPlayers = club_players((string) $user['club']);
+$homePlayers = $homeClub === ''
+    ? ($ownSide === 'home' ? $ownPlayers : [])
+    : (club_ref($homeClub) === $ownRef ? $ownPlayers : club_players($homeClub));
+$awayPlayers = $awayClub === ''
+    ? ($ownSide === 'away' ? $ownPlayers : [])
+    : (club_ref($awayClub) === $ownRef ? $ownPlayers : club_players($awayClub));
 
 page_start($graphic['title'], false, true);
 echo graphic_font_face_css($club, $kind);
@@ -53,16 +66,7 @@ echo graphic_font_face_css($club, $kind);
     <canvas id="preview" class="preview" width="<?= (int) $outputSize['width'] ?>" height="<?= (int) $outputSize['height'] ?>"></canvas>
     </div>
     <div class="graphic-controls">
-    <div class="photo-adjust">
-        <label for="zoom"><?= h(t('zoom')) ?></label>
-        <input id="zoom" type="range" min="100" max="250" value="100">
-    </div>
-    <label for="scorers"><?= h(t('score_part_scorers')) ?></label>
-    <textarea id="scorers" maxlength="240" rows="3"></textarea>
-
-    <label for="minute"><?= h(t('goal_part_minute')) ?></label>
-    <input id="minute" type="text" inputmode="numeric" maxlength="6" value="<?= $kind === 'pause' ? '45' : '90' ?>">
-
+    <?php render_photo_adjust(); ?>
     <div class="score-row">
         <div>
             <label for="home"><?= h(t('home')) ?></label>
@@ -75,23 +79,44 @@ echo graphic_font_face_css($club, $kind);
         </div>
     </div>
 
+    <div id="score-goals" class="score-goals" hidden></div>
+
     <button class="btn" id="save" type="button"><?= h(t('save_to_photos')) ?></button>
     </div>
     </div>
     <script>
         window.MCM_SCORE = {
-            photo: <?= json_encode('/uploads/processed/' . rawurlencode($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= json_encode(gallery_photo_url($photo), JSON_UNESCAPED_SLASHES) ?>,
             fixed: false,
             style: <?= json_encode(graphic_text_style($club, $kind), JSON_UNESCAPED_UNICODE) ?>,
             match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>,
             badge: <?= json_encode($graphic['badge'], JSON_UNESCAPED_UNICODE) ?>,
-            file: <?= json_encode($graphic['file'], JSON_UNESCAPED_UNICODE) ?>
+            file: <?= json_encode($graphic['file'], JSON_UNESCAPED_UNICODE) ?>,
+            kind: <?= json_encode($kind, JSON_UNESCAPED_UNICODE) ?>,
+            defaultMinute: <?= json_encode($kind === 'pause' ? '45' : '90', JSON_UNESCAPED_UNICODE) ?>,
+            ownSide: <?= json_encode($ownSide, JSON_UNESCAPED_UNICODE) ?>,
+            labels: {
+                goal: <?= json_encode(t('goal_n'), JSON_UNESCAPED_UNICODE) ?>,
+                scorer: <?= json_encode(t('scorer'), JSON_UNESCAPED_UNICODE) ?>,
+                minute: <?= json_encode(t('goal_part_minute'), JSON_UNESCAPED_UNICODE) ?>,
+                name: <?= json_encode(t('name'), JSON_UNESCAPED_UNICODE) ?>,
+                home: <?= json_encode(t('home'), JSON_UNESCAPED_UNICODE) ?>,
+                away: <?= json_encode(t('away'), JSON_UNESCAPED_UNICODE) ?>
+            }
         };
     </script>
-    <script src="/js/save-graphic.js?v=6"></script>
-    <script src="/js/photo-gesture.js?v=2"></script>
-    <script src="/js/graphic-text.js?v=4"></script>
-    <script src="/js/score.js?v=10"></script>
+    <script>
+        window.MCM_PLAYERS = <?= json_encode($ownPlayers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        window.MCM_PLAYER_SQUADS = {
+            home: <?= json_encode($homePlayers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>,
+            away: <?= json_encode($awayPlayers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>
+        };
+    </script>
+    <script src="/js/players.js?v=26"></script>
+    <script src="/js/save-graphic.js?v=8"></script>
+    <script src="/js/photo-gesture.js?v=6"></script>
+    <script src="/js/graphic-text.js?v=12"></script>
+    <script src="/js/score.js?v=24"></script>
 <?php endif; ?>
 </div>
 <?php

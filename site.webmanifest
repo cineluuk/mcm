@@ -1,5 +1,6 @@
 {
-    "name": "Matchday Content Manager",
+    "id": "/",
+    "name": "MCM",
     "short_name": "MCM",
     "start_url": "/",
     "display": "standalone",
@@ -137,6 +138,18 @@
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "any"
+        },
+        {
+            "src": "/assets/favicon/icon-192-maskable.png?v=1",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/assets/favicon/icon-512-maskable.png?v=1",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
         }
     ]
 }
