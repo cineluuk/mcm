@@ -24,4 +24,8 @@ return [
     // Site-Key und Secret-Key vom neuen Widget hier eintragen. Das Login bleibt beim ersten Turnstile.
     'imprint_turnstile_site' => '',
     'imprint_turnstile_secret' => '',
+
+    // Optional for HTTPS Webcron (HTTP Basic user: mcm-cleanup).
+    // Set a dedicated random password of at least 32 characters here in the private config.
+    'gallery_cleanup_password' => '',
 ];

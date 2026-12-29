@@ -42,6 +42,7 @@ AddType font/otf .otf
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^MCM_Dokumentation_DE/?$ /MCM_Dokumentation_DE.pdf [L]
     RewriteRule ^vps/ - [F,L]
     RewriteRule ^sql/ - [F,L]
     RewriteRule ^data/ - [F,L]

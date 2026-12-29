@@ -170,6 +170,7 @@ function i18n_catalog(): array
         'logout' => ['de' => 'Logout', 'fr' => 'Déconnexion', 'it' => 'Esci', 'en' => 'Log out'],
         'delete_account' => ['de' => 'Account löschen', 'fr' => 'Supprimer le compte', 'it' => 'Elimina account', 'en' => 'Delete account'],
         'privacy_link' => ['de' => 'Datenschutz', 'fr' => 'Confidentialité', 'it' => 'Privacy', 'en' => 'Privacy'],
+        'manual_link' => ['de' => 'Benutzerhandbuch', 'fr' => 'Guide d’utilisation', 'it' => 'Manuale utente', 'en' => 'User guide'],
         'terms_link' => ['de' => 'Nutzungsbedingungen', 'fr' => 'Conditions d’utilisation', 'it' => 'Condizioni d’uso', 'en' => 'Terms of use'],
         'privacy_title' => ['de' => 'Datenschutzbestimmungen', 'fr' => 'Politique de confidentialité', 'it' => 'Informativa sulla privacy', 'en' => 'Privacy policy'],
         'terms_title' => ['de' => 'Nutzungsbedingungen', 'fr' => 'Conditions d’utilisation', 'it' => 'Condizioni d’uso', 'en' => 'Terms of use'],

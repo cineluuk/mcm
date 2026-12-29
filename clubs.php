@@ -226,7 +226,7 @@ function read_swiss_cache(string $cache, bool $allowStale = false): ?array
     return $decoded;
 }
 
-function club_players(string $club): array
+function club_players(string $club, bool $includePhotos = true): array
 {
     $slug = club_ref($club);
     if ($slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
@@ -234,12 +234,9 @@ function club_players(string $club): array
     }
 
     $rows = cineluuk_api_data('/mcm/clubs/' . rawurlencode($slug) . '/players');
-    if (!is_array($rows)) {
-        $rows = [];
-    }
-
     $players = [];
-    foreach ($rows as $row) {
+    $apiPhotoAccess = [];
+    foreach (is_array($rows) ? $rows : [] as $row) {
         if (!is_array($row)) {
             continue;
         }
@@ -250,20 +247,28 @@ function club_players(string $club): array
         }
         $number = $row['shirtNumber'] ?? null;
         $photo = trim((string) ($row['photo'] ?? ''));
+        $apiPhotoAccess[$id] = $photo !== '';
         $players[] = [
             'id' => $id,
             'name' => $name,
             'number' => is_numeric($number) ? (int) $number : null,
             'position' => trim((string) ($row['position'] ?? '')),
-            'photo' => $photo !== '' ? '/player-photo.php?id=' . rawurlencode($id) : '',
+            'photo' => $includePhotos && $photo !== '' ? '/player-photo.php?id=' . rawurlencode($id) : '',
         ];
     }
 
-    foreach (local_club_players($slug) as $player) {
+    foreach (local_club_players($slug, $includePhotos) as $player) {
         $players[] = $player;
     }
 
     $hidden = club_player_hidden($slug);
+    if ($includePhotos && is_array($rows) && session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION['mcm_api_photo_access'] = [
+            'club' => $slug,
+            'until' => time() + 300,
+            'players' => array_diff_key($apiPhotoAccess, $hidden),
+        ];
+    }
     $players = array_values(array_filter($players, static function (array $player) use ($hidden): bool {
         return !isset($hidden[(string) $player['id']]);
     }));
@@ -276,10 +281,12 @@ function club_players(string $club): array
         }
         $players[$index]['name'] = (string) $edit['name'];
         $players[$index]['number'] = $edit['number'];
-        if ((int) $edit['has_photo'] === 1) {
-            $file = __DIR__ . '/uploads/players/edit-' . $player['id'] . '.jpg';
-            $stamp = is_file($file) ? (string) filemtime($file) : '1';
-            $players[$index]['photo'] = '/player-photo.php?id=' . rawurlencode('edit-' . $player['id']) . '&v=' . rawurlencode($stamp);
+        if ($includePhotos && (int) $edit['has_photo'] === 1) {
+            $file = club_player_edit_photo_file($slug, (string) $player['id']);
+            if ($file !== null) {
+                $stamp = (string) filemtime($file);
+                $players[$index]['photo'] = '/player-photo.php?id=' . rawurlencode('edit-' . $player['id']) . '&v=' . rawurlencode($stamp);
+            }
         }
     }
 
@@ -330,7 +337,7 @@ function club_player_edits(string $slug): array
     return $edits;
 }
 
-function local_club_players(string $slug): array
+function local_club_players(string $slug, bool $includePhotos = true): array
 {
     require_once __DIR__ . '/db.php';
     $stmt = db()->prepare(
@@ -344,7 +351,7 @@ function local_club_players(string $slug): array
     foreach ($stmt->fetchAll() as $row) {
         $id = 'local-' . (int) $row['id'];
         $photo = '';
-        if ((int) $row['has_photo'] === 1) {
+        if ($includePhotos && (int) $row['has_photo'] === 1) {
             $file = __DIR__ . '/uploads/players/' . $id . '.jpg';
             $stamp = is_file($file) ? (string) filemtime($file) : '1';
             $photo = '/player-photo.php?id=' . rawurlencode($id) . '&v=' . rawurlencode($stamp);
@@ -476,9 +483,12 @@ function update_club_player(string $club, string $playerId, string $name, int $n
     } else {
         $existing = club_player_edits($slug)[$playerId] ?? null;
         $hasPhoto = $existing !== null ? (int) $existing['has_photo'] : 0;
-        $photoError = store_edited_player_photo($playerId, $file);
+        $uploaded = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+        if ($uploaded && !move_legacy_player_edit_photo($playerId)) {
+            return t('photo_save_fail');
+        }
+        $photoError = save_player_jpeg($file, club_player_edit_photo_path($slug, $playerId), false);
         if ($photoError === '') {
-            $uploaded = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
             if ($uploaded) {
                 $hasPhoto = 1;
             }
@@ -522,6 +532,9 @@ function delete_club_player(string $club, string $playerId): string
         return '';
     }
 
+    if (!move_legacy_player_edit_photo($playerId)) {
+        return t('photo_save_fail');
+    }
     $driver = (string) db()->getAttribute(PDO::ATTR_DRIVER_NAME);
     $hideSql = $driver === 'sqlite'
         ? 'INSERT OR IGNORE INTO mcm_player_hidden (club, player_id) VALUES (:club, :player_id)'
@@ -534,7 +547,7 @@ function delete_club_player(string $club, string $playerId): string
         'club' => $slug,
         'player_id' => $playerId,
     ]);
-    $editPhoto = __DIR__ . '/uploads/players/edit-' . $playerId . '.jpg';
+    $editPhoto = club_player_edit_photo_path($slug, $playerId);
     if (is_file($editPhoto)) {
         unlink($editPhoto);
     }
@@ -592,9 +605,58 @@ function store_player_photo(int $id, array $file, bool $required = true): string
     return '';
 }
 
-function store_edited_player_photo(string $playerId, array $file): string
+function club_player_edit_photo_path(string $slug, string $playerId): string
 {
-    return save_player_jpeg($file, __DIR__ . '/uploads/players/edit-' . $playerId . '.jpg', false);
+    return __DIR__ . '/uploads/players/edits/' . $slug . '/' . $playerId . '.jpg';
+}
+
+function club_player_edit_photo_file(string $slug, string $playerId): ?string
+{
+    $file = club_player_edit_photo_path($slug, $playerId);
+    if (is_file($file)) {
+        return $file;
+    }
+
+    $legacy = __DIR__ . '/uploads/players/edit-' . $playerId . '.jpg';
+    if (!is_file($legacy)) {
+        return null;
+    }
+    return legacy_player_edit_photo_owner($playerId) === $slug ? $legacy : null;
+}
+
+function legacy_player_edit_photo_owner(string $playerId): ?string
+{
+    $stmt = db()->prepare('SELECT club FROM mcm_player_edits WHERE player_id = :id AND has_photo = 1 LIMIT 2');
+    $stmt->execute(['id' => $playerId]);
+    $clubs = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+    return count($clubs) === 1 && preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', (string) $clubs[0]) === 1
+        ? (string) $clubs[0]
+        : null;
+}
+
+function move_legacy_player_edit_photo(string $playerId): bool
+{
+    $legacy = __DIR__ . '/uploads/players/edit-' . $playerId . '.jpg';
+    if (!is_file($legacy)) {
+        return true;
+    }
+
+    $owner = legacy_player_edit_photo_owner($playerId);
+    $target = $owner === null ? $legacy . '.unassigned' : club_player_edit_photo_path($owner, $playerId);
+    if (is_file($target)) {
+        $target = $legacy . '.unassigned';
+    }
+    if (file_exists($target)) {
+        return false;
+    }
+
+    $dir = dirname($target);
+    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+        return false;
+    }
+
+    return rename($legacy, $target);
 }
 
 function save_player_jpeg(array $file, string $path, bool $required): string

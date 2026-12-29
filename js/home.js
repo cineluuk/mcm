@@ -413,6 +413,9 @@
     function placeLive() {
         var mobile = window.matchMedia('(max-width: 1100px)').matches;
         calendar.querySelectorAll('.match .live').forEach(function (live) {
+            if (mobile && (live.hidden || mobileCompact)) {
+                return;
+            }
             var match = live.parentElement;
             var names = match ? match.querySelectorAll('.fixture .side span') : [];
             if (!match || !names.length) {
@@ -446,6 +449,25 @@
         placeLive();
     }
 
+    var cardFitFrame = 0;
+    var cardFitPending = false;
+    function queueCardFit() {
+        cardFitPending = true;
+        if (!cardFitFrame && !mobileCompact) {
+            cardFitFrame = window.requestAnimationFrame(function () {
+                cardFitFrame = 0;
+                if (!mobileCompact) {
+                    cardFitPending = false;
+                    settleCards();
+                    if (calendar.classList.contains('is-vertical')) {
+                        centerSlides();
+                        placeStack(0);
+                    }
+                }
+            });
+        }
+    }
+
     if (!calendar.querySelector('.day, .empty')) {
         calendar.innerHTML = html;
     } else {
@@ -469,17 +491,16 @@
         window.history.replaceState(null, '', '/');
     }
     settleCards();
-    requestAnimationFrame(settleCards);
+    queueCardFit();
     if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(settleCards);
+        document.fonts.ready.then(queueCardFit);
     }
     calendar.querySelectorAll('.match .side img').forEach(function (logo) {
         if (!logo.complete) {
-            logo.addEventListener('load', settleCards);
-            logo.addEventListener('error', settleCards);
+            logo.addEventListener('load', queueCardFit);
+            logo.addEventListener('error', queueCardFit);
         }
     });
-    window.addEventListener('resize', settleCards);
     setInterval(function () {
         refreshLive();
         placeLive();
@@ -671,22 +692,24 @@
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var slides = Array.prototype.slice.call(calendar.querySelectorAll('.day'));
     var slideIndex = -1;
-    var frozenShift = null;
     var drag = null;
     var suppressClick = false;
     var wheelLock = 0;
     var jumpTimer = 0;
     var jumpingHome = false;
-    var openTimer = 0;
-    var cardShut = false;
     var slideTimer = 0;
     var sliding = false;
     var slideTarget = -1;
-    var dragFrame = 0;
-    var motionOffset = 0;
-    var collapseAnim = null;
-    var flowStep = 0;
-    var shutTravel = false;
+    var mobileVisible = [];
+    var mobileFocus = -1;
+    var mobileSelection = -1;
+    var mobileVisual = 0;
+    var mobileStep = 92;
+    var mobileCompact = false;
+    var mobileTravel = null;
+    var mobileFrame = 0;
+    var mobileOpening = [];
+    var mobileWheel = { last: 0, direction: 0, distance: 0, consumed: false };
 
     function navButton(direction) {
         var button = document.createElement('button');
@@ -725,7 +748,7 @@
 
     function clearSlides() {
         slides.forEach(function (slide) {
-            slide.classList.remove('is-current', 'is-prev', 'is-next', 'is-near', 'is-far', 'is-away', 'is-open');
+            slide.classList.remove('is-current', 'is-prev', 'is-next', 'is-near', 'is-far', 'is-away', 'is-visible');
             slide.removeAttribute('aria-hidden');
             slide.removeAttribute('data-offset');
             slide.style.removeProperty('transform');
@@ -733,6 +756,41 @@
             slide.style.removeProperty('z-index');
             slide.style.removeProperty('pointer-events');
         });
+    }
+
+    function markSlide(slide, index) {
+        var delta = index - slideIndex;
+        var distance = Math.abs(delta);
+        slide.classList.toggle('is-current', delta === 0);
+        slide.classList.toggle('is-prev', delta === -1);
+        slide.classList.toggle('is-next', delta === 1);
+        slide.classList.toggle('is-near', distance === 1);
+        slide.classList.toggle('is-far', distance === 2);
+        slide.classList.toggle('is-away', distance > 2);
+        slide.setAttribute('data-offset', String(delta));
+        if (delta === 0) {
+            slide.removeAttribute('aria-hidden');
+        } else {
+            slide.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    function markMobileSelection() {
+        if (mobileSelection < 0) {
+            slides.forEach(markSlide);
+        } else if (mobileSelection !== slideIndex) {
+            for (var offset = -2; offset <= 2; offset += 1) {
+                var previous = mobileSelection + offset;
+                if (slides[previous]) {
+                    markSlide(slides[previous], previous);
+                }
+                var next = slideIndex + offset;
+                if (slides[next] && Math.abs(next - mobileSelection) > 2) {
+                    markSlide(slides[next], next);
+                }
+            }
+        }
+        mobileSelection = slideIndex;
     }
 
     function layoutCarousel(keepCenter) {
@@ -754,30 +812,16 @@
         if (slideIndex < 0) {
             slideIndex = 0;
         }
-        slides.forEach(function (slide, i) {
-            var delta = i - slideIndex;
-            var abs = Math.abs(delta);
-            slide.classList.toggle('is-current', delta === 0);
-            slide.classList.toggle('is-prev', delta === -1);
-            slide.classList.toggle('is-next', delta === 1);
-            slide.classList.toggle('is-near', abs === 1);
-            slide.classList.toggle('is-far', abs === 2);
-            slide.classList.toggle('is-away', abs > 2);
-            slide.setAttribute('data-offset', String(delta));
-            if (delta === 0) {
-                slide.removeAttribute('aria-hidden');
-            } else {
-                slide.setAttribute('aria-hidden', 'true');
-            }
-            if (vertical && !calendar.classList.contains('is-flow') && (!calendar.classList.contains('is-unfolding') || delta !== 0)) {
-                slide.classList.remove('is-open');
-            }
-        });
         if (vertical) {
+            markMobileSelection();
             removeNav();
-        } else {
-            ensureNav();
+            centerSlides();
+            paintMobileStack(slideIndex, false);
+            updateTodayJump();
+            return;
         }
+        slides.forEach(markSlide);
+        ensureNav();
         if (!keepCenter) {
             centerSlides();
         }
@@ -795,685 +839,8 @@
         return 1 - Math.pow(1 - t, 3);
     }
 
-    function easeInOutCubic(t) {
-        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    }
-
-    function currentMatchNode() {
-        var day = slides[slideIndex];
-        return day ? (day.querySelector('.match') || day) : null;
-    }
-
-    function clearUnfoldInline(day) {
-        if (!day) {
-            return;
-        }
-        day.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match').forEach(function (node) {
-            node.style.removeProperty('max-height');
-            node.style.removeProperty('min-height');
-            node.style.removeProperty('opacity');
-            node.style.removeProperty('margin-top');
-            node.style.removeProperty('margin-bottom');
-            node.style.removeProperty('overflow');
-            node.style.removeProperty('padding-top');
-            node.style.removeProperty('padding-bottom');
-        });
-    }
-
-    function currentMotionOffset() {
-        if (drag && drag.moved) {
-            return drag.offset;
-        }
-        return motionOffset;
-    }
-
-    function matchCenterY(match) {
-        if (!match) {
-            return 0;
-        }
-        var box = match.getBoundingClientRect();
-        return box.top + box.height / 2;
-    }
-
-    function slideCenterValue() {
-        var center = parseFloat(calendar.style.getPropertyValue('--slide-center'));
-        return center || (calendar.clientHeight / 2);
-    }
-
-    function pinMatchCenter(beforeCenter) {
-        var match = currentMatchNode();
-        if (!match) {
-            return;
-        }
-        var afterCenter = matchCenterY(match);
-        calendar.style.setProperty('--slide-center', (slideCenterValue() + (beforeCenter - afterCenter)).toFixed(2) + 'px');
-    }
-
-    function captureShiftMap() {
-        frozenShift = null;
-        var next = {};
-        for (var delta = -slides.length; delta <= slides.length; delta += 1) {
-            next[delta] = restingShift(delta);
-        }
-        return next;
-    }
-
-    function freezeCollapsedShifts() {
-        frozenShift = captureShiftMap();
-    }
-
-    function lerpShiftMaps(fromMap, toMap, amount) {
-        var next = {};
-        for (var delta = -slides.length; delta <= slides.length; delta += 1) {
-            var from = fromMap && Object.prototype.hasOwnProperty.call(fromMap, delta) ? fromMap[delta] : 0;
-            var to = toMap && Object.prototype.hasOwnProperty.call(toMap, delta) ? toMap[delta] : from;
-            next[delta] = from + (to - from) * amount;
-        }
-        frozenShift = next;
-    }
-
-    function endUnfold() {
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-        }
-        openTimer = 0;
-        collapseAnim = null;
-        cardShut = false;
-        frozenShift = null;
-        motionOffset = 0;
-        calendar.classList.remove('is-unfolding', 'is-shut', 'is-measuring');
-        slides.forEach(function (slide) {
-            slide.classList.remove('is-open');
-            clearUnfoldInline(slide);
-        });
-        window.requestAnimationFrame(function () {
-            if (!calendar.classList.contains('is-dragging') && !calendar.classList.contains('is-unfolding') && !openTimer) {
-                calendar.classList.remove('is-animating');
-            }
-        });
-    }
-
-    function measureFoldSizes(day) {
-        var sizes = { label: 36, meta: 48, actions: 120 };
-        if (!day) {
-            return sizes;
-        }
-        var label = day.querySelector('.day-label');
-        var metaRow = day.querySelector('.meta-row');
-        var actions = day.querySelector('.match-actions');
-        sizes.label = label ? label.offsetHeight : 36;
-        sizes.meta = metaRow ? metaRow.offsetHeight : 48;
-        sizes.actions = actions ? actions.offsetHeight : 120;
-        function pad(node) {
-            if (!node) {
-                return { top: 0, bottom: 0, mt: 0, mb: 0 };
-            }
-            var style = window.getComputedStyle(node);
-            return {
-                top: parseFloat(style.paddingTop) || 0,
-                bottom: parseFloat(style.paddingBottom) || 0,
-                mt: parseFloat(style.marginTop) || 0,
-                mb: parseFloat(style.marginBottom) || 0
-            };
-        }
-        sizes.labelPad = pad(label);
-        sizes.metaPad = pad(metaRow);
-        sizes.actionsPad = pad(actions);
-        return sizes;
-    }
-
-    function finishCollapseNow() {
-        if (!calendar.classList.contains('is-vertical')) {
-            collapseAnim = null;
-            return;
-        }
-        var match = currentMatchNode();
-        var beforeCenter = match ? matchCenterY(match) : 0;
-        collapseAnim = null;
-        cardShut = true;
-        calendar.classList.add('is-unfolding', 'is-shut', 'is-animating');
-        slides.forEach(function (slide) {
-            slide.classList.remove('is-open');
-            clearUnfoldInline(slide);
-        });
-        if (match) {
-            pinMatchCenter(beforeCenter);
-        }
-        freezeCollapsedShifts();
-        placeStack(currentMotionOffset());
-    }
-
-    function collapseForMotion() {
-        if (!calendar.classList.contains('is-vertical') || reduceMotion) {
-            return;
-        }
-        if (cardShut && calendar.classList.contains('is-shut') && !collapseAnim) {
-            calendar.classList.add('is-animating');
-            return;
-        }
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-            openTimer = 0;
-        }
-        finishCollapseNow();
-    }
-
-    function startCollapseMotion() {
-        if (!calendar.classList.contains('is-vertical') || reduceMotion) {
-            return;
-        }
-        if (collapseAnim || (cardShut && calendar.classList.contains('is-shut'))) {
-            calendar.classList.add('is-animating');
-            return;
-        }
-        var day = slides[slideIndex];
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-            openTimer = 0;
-        }
-        var match = currentMatchNode();
-        var beforeCenter = match ? matchCenterY(match) : 0;
-        var sizes = measureFoldSizes(day);
-        var openShifts = captureShiftMap();
-        cardShut = true;
-        calendar.classList.add('is-unfolding', 'is-animating');
-        calendar.classList.remove('is-shut');
-        if (day) {
-            day.classList.add('is-open');
-            clearUnfoldInline(day);
-        }
-        calendar.style.setProperty('--unfold-label', sizes.label + 'px');
-        calendar.style.setProperty('--unfold-meta', sizes.meta + 'px');
-        calendar.style.setProperty('--unfold-actions', sizes.actions + 'px');
-        calendar.classList.add('is-shut');
-        slides.forEach(function (slide) {
-            slide.classList.remove('is-open');
-            clearUnfoldInline(slide);
-        });
-        if (match) {
-            pinMatchCenter(beforeCenter);
-        }
-        var collapsedShifts = captureShiftMap();
-        calendar.classList.remove('is-shut');
-        if (day) {
-            day.classList.add('is-open');
-            clearUnfoldInline(day);
-        }
-        if (match) {
-            pinMatchCenter(beforeCenter);
-        }
-        frozenShift = openShifts;
-        collapseAnim = {
-            day: day,
-            sizes: sizes,
-            openShifts: openShifts,
-            collapsedShifts: collapsedShifts,
-            started: 0,
-            duration: 110
-        };
-        placeStack(currentMotionOffset());
-    }
-
-    function tickCollapse(now) {
-        if (!collapseAnim) {
-            return;
-        }
-        if (!collapseAnim.started) {
-            collapseAnim.started = now;
-        }
-        var t = Math.min(1, (now - collapseAnim.started) / collapseAnim.duration);
-        var p = easeInOutCubic(t);
-        var match = currentMatchNode();
-        var beforeCenter = match ? matchCenterY(match) : 0;
-        if (collapseAnim.day) {
-            applyUnfoldProgress(collapseAnim.day, 1 - p, collapseAnim.sizes);
-        }
-        if (collapseAnim.openShifts && collapseAnim.collapsedShifts) {
-            lerpShiftMaps(collapseAnim.openShifts, collapseAnim.collapsedShifts, p);
-        }
-        if (match) {
-            pinMatchCenter(beforeCenter);
-        }
-        if (t >= 1) {
-            finishCollapseNow();
-        }
-    }
-
-    function driveMotion(now) {
-        dragFrame = 0;
-        tickCollapse(now || performance.now());
-        if (drag || collapseAnim || motionOffset) {
-            placeStack(currentMotionOffset());
-        }
-        if (drag || collapseAnim) {
-            dragFrame = window.requestAnimationFrame(driveMotion);
-        }
-    }
-
-    function queueMotionFrame() {
-        if (!dragFrame) {
-            dragFrame = window.requestAnimationFrame(driveMotion);
-        }
-    }
-
-    function markCardOpen(animate) {
-        calendar.classList.remove('is-shut');
-        cardShut = false;
-        slides.forEach(function (slide, i) {
-            slide.classList.toggle('is-open', i === slideIndex);
-        });
-        if (!animate || reduceMotion || !calendar.classList.contains('is-vertical')) {
-            centerSlides();
-            placeStack(0);
-            settleCards();
-            placeStack(0);
-        }
-    }
-
-    function shutCards() {
-        collapseForMotion();
-    }
-
-    function staggerProgress(progress, start, end) {
-        if (progress <= start) {
-            return 0;
-        }
-        if (progress >= end) {
-            return 1;
-        }
-        return easeOutCubic((progress - start) / (end - start));
-    }
-
-    function unfoldFromDistance(dist) {
-        if (dist >= 0.92) {
-            return 0;
-        }
-        if (dist <= 0.04) {
-            return 1;
-        }
-        var t = (0.92 - dist) / 0.88;
-        return t * t * (3 - 2 * t);
-    }
-
-    function foldSizesReady(sizes) {
-        return !!(sizes && sizes.label > 0 && sizes.meta > 0 && sizes.actions > 0);
-    }
-
-    function cacheFoldSizes(slide) {
-        var fallback = { label: 36, meta: 48, actions: 120 };
-        if (!slide) {
-            return fallback;
-        }
-        if (foldSizesReady(slide._foldSizes)) {
-            return slide._foldSizes;
-        }
-        var measuring = calendar.classList.contains('is-measuring');
-        var folds = slide.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match');
-        var label = slide.querySelector('.day-label');
-        clearUnfoldInline(slide);
-        if (slide.classList.contains('is-current') && label && label.offsetHeight > 0) {
-            slide._foldSizes = measureFoldSizes(slide);
-            if (foldSizesReady(slide._foldSizes)) {
-                return slide._foldSizes;
-            }
-        }
-        calendar.classList.add('is-measuring', 'is-flow');
-        calendar.classList.remove('is-unfolding', 'is-shut');
-        slide.classList.add('is-measure', 'is-open');
-        folds.forEach(function (node) {
-            node.style.setProperty('max-height', 'none', 'important');
-            node.style.setProperty('opacity', '1', 'important');
-            node.style.removeProperty('min-height');
-            node.style.removeProperty('padding-top');
-            node.style.removeProperty('padding-bottom');
-            node.style.removeProperty('margin-top');
-            node.style.removeProperty('margin-bottom');
-        });
-        slide._foldSizes = measureFoldSizes(slide);
-        folds.forEach(function (node) {
-            node.style.removeProperty('max-height');
-            node.style.removeProperty('opacity');
-            node.style.removeProperty('margin-top');
-        });
-        if (!foldSizesReady(slide._foldSizes)) {
-            slide._foldSizes.label = slide._foldSizes.label || fallback.label;
-            slide._foldSizes.meta = slide._foldSizes.meta || fallback.meta;
-            slide._foldSizes.actions = slide._foldSizes.actions || fallback.actions;
-        }
-        slide.classList.remove('is-measure');
-        calendar.classList.add('is-unfolding');
-        if (!measuring) {
-            calendar.classList.remove('is-measuring');
-        }
-        return slide._foldSizes;
-    }
-
-    function applyFlowProgress(day, progress) {
-        var sizes = cacheFoldSizes(day);
-        var fade = Math.max(0, Math.min(1, progress));
-        day.classList.toggle('is-open', fade > 0.02);
-        if (fade >= 0.999) {
-            clearUnfoldInline(day);
-            day.classList.add('is-open');
-            return;
-        }
-        applyUnfoldProgress(day, fade, sizes);
-        var label = day.querySelector('.day-label');
-        var metaRow = day.querySelector('.meta-row');
-        var actions = day.querySelector('.match-actions');
-        var meta = day.querySelector('.meta');
-        var edit = day.querySelector('.edit-match');
-        var labelP = staggerProgress(fade, 0.04, 0.46);
-        var metaP = staggerProgress(fade, 0.2, 0.74);
-        var actionP = staggerProgress(fade, 0.38, 1);
-        function paint(node, amount) {
-            if (!node) {
-                return;
-            }
-            node.style.opacity = String(amount);
-        }
-        if (label) {
-            label.style.maxHeight = (sizes.label * labelP).toFixed(2) + 'px';
-            paint(label, labelP);
-        }
-        if (metaRow) {
-            metaRow.style.maxHeight = (sizes.meta * metaP).toFixed(2) + 'px';
-            paint(metaRow, metaP);
-        }
-        if (actions) {
-            actions.style.maxHeight = (sizes.actions * actionP).toFixed(2) + 'px';
-            actions.style.marginTop = (((sizes.actionsPad && sizes.actionsPad.mt) || 14) * actionP).toFixed(2) + 'px';
-            paint(actions, actionP);
-        }
-        paint(meta, metaP);
-        paint(edit, actionP);
-    }
-
-    function beginFlowUnfold() {
-        if (!calendar.classList.contains('is-vertical') || reduceMotion) {
-            return;
-        }
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-            openTimer = 0;
-        }
-        var starting = !calendar.classList.contains('is-flow');
-        collapseAnim = null;
-        cardShut = false;
-        frozenShift = null;
-        calendar.classList.remove('is-shut');
-        calendar.classList.add('is-flow', 'is-unfolding', 'is-animating');
-        slides.forEach(function (slide, i) {
-            if (Math.abs(i - slideIndex) <= 2) {
-                if (starting) {
-                    slide._foldSizes = null;
-                }
-                cacheFoldSizes(slide);
-            }
-        });
-        if (!flowStep) {
-            flowStep = Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
-        }
-    }
-
-    function syncFlowUnfold(visualIndex) {
-        if (!calendar.classList.contains('is-flow')) {
-            return;
-        }
-        slides.forEach(function (slide, i) {
-            var dist = Math.abs(i - visualIndex);
-            applyFlowProgress(slide, dist > 1.4 ? 0 : unfoldFromDistance(dist));
-        });
-    }
-
-    function endFlowUnfold() {
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-            openTimer = 0;
-        }
-        collapseAnim = null;
-        cardShut = false;
-        frozenShift = null;
-        flowStep = 0;
-        motionOffset = 0;
-        calendar.classList.add('is-animating');
-        calendar.classList.remove('is-flow', 'is-unfolding', 'is-shut', 'is-measuring');
-        slides.forEach(function (slide) {
-            slide.classList.remove('is-open', 'is-measure');
-            clearUnfoldInline(slide);
-        });
-        centerSlides();
-        placeStack(0);
-        settleCards();
-        placeStack(0);
-        calendar.classList.remove('is-animating');
-    }
-
-    function applyUnfoldProgress(day, progress, sizes) {
-        var label = day.querySelector('.day-label');
-        var metaRow = day.querySelector('.meta-row');
-        var actions = day.querySelector('.match-actions');
-        var meta = day.querySelector('.meta');
-        var edit = day.querySelector('.edit-match');
-        var fade = Math.max(0, Math.min(1, progress));
-        if (progress >= 1) {
-            clearUnfoldInline(day);
-            return;
-        }
-        function fold(node, height, pad, marginTop) {
-            if (!node) {
-                return;
-            }
-            var box = pad || { top: 0, bottom: 0, mt: 0, mb: 0 };
-            node.style.maxHeight = (height * progress).toFixed(2) + 'px';
-            node.style.minHeight = (height * progress).toFixed(2) + 'px';
-            node.style.paddingTop = (box.top * progress).toFixed(2) + 'px';
-            node.style.paddingBottom = (box.bottom * progress).toFixed(2) + 'px';
-            node.style.marginTop = ((marginTop == null ? box.mt : marginTop) * progress).toFixed(2) + 'px';
-            node.style.marginBottom = (box.mb * progress).toFixed(2) + 'px';
-            node.style.opacity = String(fade);
-            node.style.overflow = 'hidden';
-        }
-        fold(label, sizes.label, sizes.labelPad);
-        fold(metaRow, sizes.meta, sizes.metaPad);
-        fold(actions, sizes.actions, sizes.actionsPad, sizes.actionsPad ? sizes.actionsPad.mt : 14);
-        if (meta) {
-            meta.style.opacity = String(fade);
-        }
-        if (edit) {
-            edit.style.opacity = String(fade);
-        }
-    }
-
-    function openSettledCard() {
-        if (!calendar.classList.contains('is-vertical')) {
-            return;
-        }
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-            openTimer = 0;
-        }
-        if (reduceMotion) {
-            endUnfold();
-            centerSlides();
-            placeStack(0);
-            settleCards();
-            placeStack(0);
-            return;
-        }
-        var day = slides[slideIndex];
-        var match = day ? day.querySelector('.match') : null;
-        if (!day || !match) {
-            endUnfold();
-            centerSlides();
-            placeStack(0);
-            return;
-        }
-        collapseForMotion();
-        motionOffset = 0;
-        frozenShift = null;
-        var fromCenter = slideCenterValue();
-        var folds = day.querySelectorAll('.day-label, .meta-row, .match-actions, .meta, .edit-match');
-        calendar.classList.add('is-measuring', 'is-animating');
-        calendar.classList.remove('is-unfolding', 'is-shut');
-        day.classList.add('is-open');
-        folds.forEach(function (node) {
-            node.style.setProperty('max-height', 'none', 'important');
-            node.style.setProperty('opacity', '1', 'important');
-            node.style.removeProperty('min-height');
-            node.style.removeProperty('padding-top');
-            node.style.removeProperty('padding-bottom');
-            node.style.removeProperty('margin-top');
-            node.style.removeProperty('margin-bottom');
-        });
-        void match.offsetHeight;
-        var sizes = measureFoldSizes(day);
-        calendar.style.setProperty('--unfold-label', sizes.label + 'px');
-        calendar.style.setProperty('--unfold-meta', sizes.meta + 'px');
-        calendar.style.setProperty('--unfold-actions', sizes.actions + 'px');
-        folds.forEach(function (node) {
-            node.style.removeProperty('max-height');
-            node.style.removeProperty('opacity');
-            node.style.removeProperty('margin-top');
-        });
-        calendar.classList.add('is-unfolding', 'is-shut', 'is-measuring');
-        markCardOpen(true);
-        clearUnfoldInline(day);
-        settleCards();
-        centerSlides();
-        placeStack(0);
-        var toCenter = slideCenterValue() || fromCenter;
-        calendar.classList.add('is-shut');
-        calendar.classList.remove('is-measuring');
-        slides.forEach(function (slide) {
-            slide.classList.remove('is-open');
-        });
-        applyUnfoldProgress(day, 0, sizes);
-        calendar.style.setProperty('--slide-center', fromCenter.toFixed(2) + 'px');
-        placeStack(0);
-        markCardOpen(true);
-        applyUnfoldProgress(day, 0, sizes);
-        var started = 0;
-        var duration = 460;
-        function follow(now) {
-            if (!started) {
-                started = now;
-            }
-            var t = Math.min(1, (now - started) / duration);
-            var p = easeOutCubic(t);
-            applyUnfoldProgress(day, p, sizes);
-            calendar.style.setProperty('--slide-center', (fromCenter + (toCenter - fromCenter) * p).toFixed(2) + 'px');
-            placeStack(0);
-            if (t < 1) {
-                openTimer = window.requestAnimationFrame(follow);
-                return;
-            }
-            openTimer = 0;
-            applyUnfoldProgress(day, 1, sizes);
-            calendar.classList.remove('is-unfolding', 'is-shut', 'is-measuring');
-            settleCards();
-            centerSlides();
-            placeStack(0);
-            endUnfold();
-            centerSlides();
-            placeStack(0);
-        }
-        openTimer = window.requestAnimationFrame(follow);
-    }
-
-    function recenterOpenedCard() {
-        var from = parseFloat(calendar.style.getPropertyValue('--slide-center'));
-        centerSlides();
-        var to = parseFloat(calendar.style.getPropertyValue('--slide-center'));
-        if (!from || !to || Math.abs(to - from) < 0.6 || reduceMotion) {
-            endUnfold();
-            centerSlides();
-            placeStack(0);
-            settleCards();
-            placeStack(0);
-            return;
-        }
-        calendar.classList.add('is-animating');
-        calendar.style.setProperty('--slide-center', from.toFixed(2) + 'px');
-        placeStack(0);
-        var started = 0;
-        function frame(now) {
-            if (!started) {
-                started = now;
-            }
-            var t = Math.min(1, (now - started) / 280);
-            calendar.style.setProperty('--slide-center', (from + (to - from) * easeOutCubic(t)).toFixed(2) + 'px');
-            placeStack(0);
-            if (t < 1) {
-                openTimer = window.requestAnimationFrame(frame);
-                return;
-            }
-            openTimer = 0;
-            endUnfold();
-            centerSlides();
-            placeStack(0);
-            settleCards();
-            placeStack(0);
-        }
-        openTimer = window.requestAnimationFrame(frame);
-    }
-
     function lerp(from, to, amount) {
         return from + (to - from) * amount;
-    }
-
-    function stackStep() {
-        var current = calendar.querySelector('.day.is-current');
-        var vertical = calendar.classList.contains('is-vertical');
-        if (!current) {
-            return vertical ? 72 : 180;
-        }
-        return vertical
-            ? Math.max(86, Math.round(current.offsetHeight * 0.46))
-            : Math.max(168, Math.round(current.offsetWidth * 0.62));
-    }
-
-    function stackPose(visual, vertical, step1, step2) {
-        var abs = Math.abs(visual);
-        var sign = visual < 0 ? -1 : (visual > 0 ? 1 : 0);
-        var scale;
-        var shift;
-        var opacity;
-        var z;
-        if (abs <= 1) {
-            scale = lerp(1, vertical ? 0.94 : 0.7, abs);
-            shift = lerp(0, step1, abs);
-            opacity = lerp(1, vertical ? 0.46 : 0.5, abs);
-            z = 30 - Math.round(abs * 8);
-        } else if (vertical && abs <= 2.45) {
-            scale = lerp(0.94, 0.88, Math.min(1, abs - 1));
-            shift = lerp(step1, step2, Math.min(1, abs - 1));
-            opacity = lerp(0.46, 0.22, Math.min(1, (abs - 1) / 1.45));
-            z = 22 - Math.round((abs - 1) * 8);
-        } else if (abs < 2) {
-            scale = lerp(0.7, 0.7, abs - 1);
-            shift = lerp(step1, step2, abs - 1);
-            opacity = lerp(0.5, 0, abs - 1);
-            z = 22 - Math.round((abs - 1) * 8);
-        } else {
-            return null;
-        }
-        return {
-            scale: scale,
-            shift: shift * sign,
-            opacity: opacity,
-            z: z
-        };
-    }
-
-    function cardHalf(slide, scale, vertical) {
-        return ((vertical ? slide.offsetHeight : slide.offsetWidth) * scale) / 2;
-    }
-
-    function matchBottomFromCenter(slide, scale) {
-        var match = slide.querySelector('.match');
-        var bottom = match ? (match.offsetTop + match.offsetHeight) : slide.offsetHeight;
-        return (bottom - (slide.offsetHeight / 2)) * scale;
     }
 
     function desktopSideShift() {
@@ -1482,216 +849,112 @@
         return Math.max(96, (calendar.clientWidth - 32 - (dayWidth * 0.7)) / 2);
     }
 
-    function restingShift(delta, originIndex) {
-        var origin = originIndex == null ? slideIndex : originIndex;
-        if (originIndex == null && frozenShift && Object.prototype.hasOwnProperty.call(frozenShift, delta)) {
-            return frozenShift[delta];
-        }
+    function placeStackVisual(visualIndex) {
+        var step = desktopSideShift();
+        slides.forEach(function (slide, i) {
+            var delta = i - visualIndex;
+            var distance = Math.abs(delta);
+            var visible = distance <= 1.35;
+            var shift = Math.max(-1.35, Math.min(1.35, delta)) * step;
+            var scale = lerp(1.04, 0.7, Math.min(1, distance));
+            var opacity = distance <= 1 ? lerp(1, 0.5, distance) : lerp(0.5, 0, distance - 1);
+            slide.style.opacity = visible ? opacity.toFixed(3) : '0';
+            slide.style.zIndex = visible ? String(30 - Math.round(distance * 8)) : '0';
+            slide.style.pointerEvents = distance <= 1.05 ? 'auto' : 'none';
+            slide.style.transform = 'translate3d(calc(-50% + ' + shift.toFixed(2) + 'px), -50%, 0) scale(' + scale.toFixed(3) + ')';
+        });
+    }
+
+    function mobileIndex(index) {
+        return Math.max(0, Math.min(slides.length - 1, index));
+    }
+
+    function mobileDestination() {
+        return mobileTravel ? mobileTravel.target : slideIndex;
+    }
+
+    function mobileTransform(shift, scale) {
+        return 'translate3d(-50%, calc(-50% + ' + shift.toFixed(2) + 'px), 0) scale(' + scale.toFixed(3) + ')';
+    }
+
+    function mobileRestShift(index) {
+        var delta = index - slideIndex;
         if (delta === 0) {
             return 0;
         }
-        var vertical = calendar.classList.contains('is-vertical');
-        var current = slides[origin];
-        if (!current) {
-            return 0;
+        var currentHalf = slides[slideIndex].offsetHeight / 2;
+        var neighbor = slides[slideIndex + Math.sign(delta)];
+        var half = neighbor.offsetHeight / 2;
+        if (delta === 1) {
+            return currentHalf + 58 - half * 0.94;
         }
-        if (!vertical) {
-            return delta * desktopSideShift();
+        if (delta === 2) {
+            return currentHalf + 78 - slides[index].offsetHeight * 0.45;
         }
-        var sign = delta < 0 ? -1 : 1;
-        var abs = Math.abs(delta);
-        var peekNear = vertical ? 58 : Math.round(current.offsetWidth * 0.74);
-        var peekFar = vertical ? 20 : Math.round(current.offsetWidth * 0.22);
-        var edge = cardHalf(current, 1, vertical);
-        var shift = 0;
-        for (var step = 1; step <= abs; step += 1) {
-            var card = slides[origin + (sign * step)];
-            if (!card) {
-                break;
-            }
-            var scale = step === 1 ? (vertical ? 0.94 : 0.7) : (vertical ? (step === 2 ? 0.9 : 0.86) : 0.7);
-            if (vertical && sign < 0) {
-                if (step === 1) {
-                    shift = -(current.offsetHeight / 2) - 5 - matchBottomFromCenter(card, scale);
-                } else {
-                    var previous = slides[origin - (step - 1)];
-                    var previousScale = step === 2 ? 0.94 : (step === 3 ? 0.9 : 0.86);
-                    var previousTop = restingShift(-(step - 1), originIndex) - cardHalf(previous, previousScale, true);
-                    var gap = step === 2 ? peekFar : 22;
-                    shift = previousTop - gap + cardHalf(card, scale, true);
-                }
-                continue;
-            }
-            edge += step === 1 ? peekNear : (step === 2 ? peekFar : (vertical ? 22 : peekFar));
-            shift = sign < 0
-                ? -edge + cardHalf(card, scale, vertical)
-                : edge - cardHalf(card, scale, vertical);
-            edge = Math.abs(shift) + cardHalf(card, scale, vertical);
+        var match = neighbor.querySelector('.match');
+        var bottom = match ? match.offsetTop + match.offsetHeight : neighbor.offsetHeight;
+        var above = -currentHalf - 5 - (bottom - half) * 0.94;
+        if (delta === -1) {
+            return above;
         }
-        return shift;
+        return above - half * 0.94 - 20 + slides[index].offsetHeight * 0.45;
     }
 
-    function shiftFor(visual) {
-        var low = Math.floor(visual);
-        var high = Math.ceil(visual);
-        if (low === high) {
-            return restingShift(low);
-        }
-        return lerp(restingShift(low), restingShift(high), visual - low);
-    }
-
-    function flowOriginShift(cardIndex, visualIndex) {
-        var low = Math.max(0, Math.min(slides.length - 1, Math.floor(visualIndex)));
-        var high = Math.max(0, Math.min(slides.length - 1, Math.ceil(visualIndex)));
-        if (low === high) {
-            return restingShift(cardIndex - low, low);
-        }
-        return lerp(
-            restingShift(cardIndex - low, low),
-            restingShift(cardIndex - high, high),
-            visualIndex - Math.floor(visualIndex)
-        );
-    }
-
-    function flowScale(cardIndex, visualIndex, step1) {
-        var pose = stackPose(cardIndex - visualIndex, true, step1, step1);
-        return pose ? pose.scale : 0.88;
-    }
-
-    function separateFlowShifts(shifts, visualIndex, step1) {
-        var focus = Math.max(0, Math.min(slides.length - 1, Math.round(visualIndex)));
-        var focusSlide = slides[focus];
-        if (!focusSlide) {
-            return;
-        }
-        var focusScale = flowScale(focus, visualIndex, step1);
-        var focusTop = shifts[focus] - cardHalf(focusSlide, focusScale, true);
-        var focusBottom = shifts[focus] + cardHalf(focusSlide, focusScale, true);
-        var i;
-        for (i = focus - 1; i >= 0; i -= 1) {
-            var above = slides[i];
-            if (!above) {
-                break;
+    function paintMobileStack(visual, compact) {
+        var focus = compact ? Math.round(visual) : -1;
+        if (focus !== mobileFocus) {
+            if (slides[mobileFocus]) {
+                slides[mobileFocus].classList.remove('is-travel-focus');
             }
-            var aboveScale = flowScale(i, visualIndex, step1);
-            var matchBottom = shifts[i] + matchBottomFromCenter(above, aboveScale);
-            var limit = focusTop - 12;
-            if (matchBottom > limit) {
-                shifts[i] -= matchBottom - limit;
+            if (slides[focus]) {
+                slides[focus].classList.add('is-travel-focus');
             }
-            focusTop = shifts[i] - cardHalf(above, aboveScale, true);
+            mobileFocus = focus;
         }
-        for (i = focus + 1; i < slides.length; i += 1) {
-            var below = slides[i];
-            if (!below) {
-                break;
+        var visible = [];
+        for (var i = Math.max(0, Math.ceil(visual - 2.45)); i <= Math.min(slides.length - 1, Math.floor(visual + 2.45)); i += 1) {
+            var delta = i - visual;
+            var distance = Math.abs(delta);
+            var slide = slides[i];
+            var scale = distance <= 1 ? lerp(1, 0.94, distance) : lerp(0.94, 0.88, Math.min(1, distance - 1));
+            var opacity = distance <= 1 ? lerp(1, 0.46, distance) : lerp(0.46, compact ? 0 : 0.22, (distance - 1) / 1.45);
+            var shift = compact ? delta * mobileStep : mobileRestShift(i);
+            visible.push(i);
+            if (mobileVisible.indexOf(i) === -1) {
+                slide.classList.add('is-visible');
             }
-            var belowScale = flowScale(i, visualIndex, step1);
-            var belowOpen = unfoldFromDistance(Math.abs(i - visualIndex));
-            var belowTop = shifts[i] - cardHalf(below, belowScale, true);
-            var peek = belowOpen < 0.28 ? (1 - (belowOpen / 0.28)) * 46 : 0;
-            var minTop = focusBottom + 12 - peek;
-            if (belowTop < minTop) {
-                shifts[i] += minTop - belowTop;
-            }
-            focusBottom = shifts[i] + cardHalf(below, belowScale, true);
+            slide.style.transform = mobileTransform(shift, scale);
+            slide.style.opacity = opacity.toFixed(3);
+            slide.style.zIndex = String(30 - Math.round(distance * 8));
+            slide.style.pointerEvents = !compact && distance <= 1.05 ? 'auto' : 'none';
         }
-    }
-
-    function flowShiftMap(visualIndex, step1) {
-        var shifts = [];
-        slides.forEach(function (_slide, i) {
-            shifts[i] = flowOriginShift(i, visualIndex);
+        mobileVisible.forEach(function (index) {
+            if (visible.indexOf(index) === -1) {
+                slides[index].classList.remove('is-visible');
+                slides[index].style.opacity = '0';
+                slides[index].style.pointerEvents = 'none';
+                // Park near the stage so distant matches do not grow its scrollable area.
+                slides[index].style.transform = '';
+                slides[index].style.zIndex = '0';
+            }
         });
-        separateFlowShifts(shifts, visualIndex, step1);
-        return shifts;
-    }
-
-    function parkHidden(slide, visual, vertical) {
-        var edge = vertical ? 2.45 : 1.35;
-        var parked = visual < 0 ? -edge : edge;
-        var shift = shiftFor(parked).toFixed(2) + 'px';
-        var scale = vertical ? '0.880' : '0.700';
-        slide.style.opacity = '0';
-        slide.style.pointerEvents = 'none';
-        slide.style.zIndex = '0';
-        slide.style.transform = vertical
-            ? 'translate3d(-50%, calc(-50% + ' + shift + '), 0) scale(' + scale + ')'
-            : 'translate3d(calc(-50% + ' + shift + '), -50%, 0) scale(' + scale + ')';
-    }
-
-    function placeStackVisual(visualIndex, settleIndex, settleAmount) {
-        if (!calendar.classList.contains('is-carousel')) {
-            return;
-        }
-        var current = slides[slideIndex];
-        if (!current) {
-            return;
-        }
-        var vertical = calendar.classList.contains('is-vertical');
-        if (vertical && calendar.classList.contains('is-flow')) {
-            syncFlowUnfold(visualIndex);
-        }
-        var step1 = Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
-        var flowShifts = vertical && calendar.classList.contains('is-flow') ? flowShiftMap(visualIndex, step1) : null;
-        var blend = settleAmount == null ? 0 : Math.max(0, Math.min(1, settleAmount));
-        slides.forEach(function (slide, i) {
-            var visual = i - visualIndex;
-            var pose = stackPose(visual, vertical, step1, step1);
-            if (!pose || (!vertical && Math.abs(visual) > 1.35) || (vertical && Math.abs(visual) > 2.45)) {
-                parkHidden(slide, visual, vertical);
-                return;
-            }
-            var shiftValue = flowShifts ? flowShifts[i] : shiftFor(visual);
-            if (blend > 0 && settleIndex != null) {
-                shiftValue = lerp(shiftValue, restingShift(i - settleIndex, settleIndex), blend);
-            }
-            var shift = shiftValue.toFixed(2) + 'px';
-            var scale = vertical ? pose.scale : lerp(1.04, 0.7, Math.min(1, Math.abs(visual)));
-            slide.style.opacity = pose.opacity.toFixed(3);
-            slide.style.zIndex = String(pose.z);
-            slide.style.pointerEvents = Math.abs(visual) <= 1.05 ? 'auto' : 'none';
-            slide.style.transform = vertical
-                ? 'translate3d(-50%, calc(-50% + ' + shift + '), 0) scale(' + scale.toFixed(3) + ')'
-                : 'translate3d(calc(-50% + ' + shift + '), -50%, 0) scale(' + scale.toFixed(3) + ')';
-        });
+        mobileVisible = visible;
     }
 
     function placeStack(dragPx) {
-        if (!calendar.classList.contains('is-carousel')) {
+        if (slideIndex < 0 || !calendar.classList.contains('is-carousel')) {
             return;
         }
-        var current = calendar.querySelector('.day.is-current');
-        if (!current) {
-            return;
-        }
-        var vertical = calendar.classList.contains('is-vertical');
-        var step1 = Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
-        if (drag && drag.step) {
-            step1 = drag.step;
-        }
-        var progress = dragPx / step1;
-        var visualIndex = slideIndex - progress;
-        if (vertical && calendar.classList.contains('is-flow')) {
-            syncFlowUnfold(visualIndex);
-        }
-        var flowShifts = vertical && calendar.classList.contains('is-flow') ? flowShiftMap(visualIndex, step1) : null;
-        slides.forEach(function (slide, i) {
-            var visual = i - visualIndex;
-            var pose = stackPose(visual, vertical, step1, step1);
-            if (!pose || (!vertical && Math.abs(visual) > 1.35) || (vertical && Math.abs(visual) > 2.45)) {
-                parkHidden(slide, visual, vertical);
-                return;
+        if (calendar.classList.contains('is-vertical')) {
+            if (mobileCompact) {
+                queueMobileFrame();
+            } else {
+                paintMobileStack(slideIndex, false);
             }
-            var shift = (flowShifts ? flowShifts[i] : shiftFor(visual)).toFixed(2) + 'px';
-            var scale = vertical ? pose.scale : lerp(1.04, 0.7, Math.min(1, Math.abs(visual)));
-            slide.style.opacity = pose.opacity.toFixed(3);
-            slide.style.zIndex = String(pose.z);
-            slide.style.pointerEvents = Math.abs(visual) <= 1.05 ? 'auto' : 'none';
-            slide.style.transform = vertical
-                ? 'translate3d(-50%, calc(-50% + ' + shift + '), 0) scale(' + scale.toFixed(3) + ')'
-                : 'translate3d(calc(-50% + ' + shift + '), -50%, 0) scale(' + scale.toFixed(3) + ')';
-        });
+            return;
+        }
+        var step = desktopSideShift();
+        placeStackVisual(slideIndex - dragPx / step);
     }
 
     function centerSlides() {
@@ -1799,7 +1062,7 @@
     function recenterSoon() {
         window.clearTimeout(recenterSoon.timer);
         recenterSoon.timer = window.setTimeout(function () {
-            if (cardShut || openTimer || calendar.classList.contains('is-dragging') || calendar.classList.contains('is-rewinding') || calendar.classList.contains('is-unfolding')) {
+            if (slideTimer || drag || calendar.classList.contains('is-dragging') || calendar.classList.contains('is-rewinding')) {
                 return;
             }
             centerSlides();
@@ -1878,7 +1141,7 @@
         if (!button) {
             return;
         }
-        var index = sliding && slideTarget >= 0 ? slideTarget : slideIndex;
+        var index = mobileTravel ? mobileTravel.target : (sliding && slideTarget >= 0 ? slideTarget : slideIndex);
         var current = slides[index];
         var away = !!current && current.getAttribute('data-date') !== nextDay;
         if (jumpingHome) {
@@ -1900,81 +1163,179 @@
     }
 
     function cancelJump() {
-        if (jumpTimer) {
-            window.cancelAnimationFrame(jumpTimer);
-            window.clearTimeout(jumpTimer);
-            jumpTimer = 0;
-        }
-        if (slideTimer) {
-            window.cancelAnimationFrame(slideTimer);
-            slideTimer = 0;
-        }
-        if (dragFrame) {
-            window.cancelAnimationFrame(dragFrame);
-            dragFrame = 0;
-        }
-        if (openTimer) {
-            window.cancelAnimationFrame(openTimer);
-            openTimer = 0;
-        }
+        window.cancelAnimationFrame(jumpTimer);
+        window.cancelAnimationFrame(slideTimer);
+        jumpTimer = 0;
+        slideTimer = 0;
         sliding = false;
         slideTarget = -1;
-        calendar.classList.remove('is-rewinding');
-        calendar.classList.remove('is-dragging');
+        calendar.classList.remove('is-rewinding', 'is-dragging');
         jumpingHome = false;
     }
 
-    function stackStepSize() {
-        if (calendar.classList.contains('is-flow') && flowStep) {
-            return flowStep;
-        }
-        return Math.max(48, Math.abs(restingShift(1) - restingShift(0)) || stackStep());
+    function cancelMobileOpening() {
+        mobileOpening.forEach(function (animation) {
+            animation.cancel();
+        });
+        mobileOpening = [];
     }
 
-    function visualFromDrag(offset) {
-        var step = drag && drag.step ? drag.step : stackStepSize();
-        return slideIndex - (offset / step);
+    function resetMobileMotion() {
+        window.cancelAnimationFrame(mobileFrame);
+        mobileFrame = 0;
+        mobileTravel = null;
+        mobileCompact = false;
+        if (slides[mobileFocus]) {
+            slides[mobileFocus].classList.remove('is-travel-focus');
+        }
+        mobileFocus = -1;
+        cancelMobileOpening();
+        calendar.classList.remove('is-shut');
+    }
+
+    function fixtureBounds(slide) {
+        return (slide.querySelector('.fixture') || slide).getBoundingClientRect();
+    }
+
+    function startMobileTravel() {
+        if (mobileCompact) {
+            return;
+        }
+        var slide = slides[slideIndex];
+        var before = fixtureBounds(slide);
+        cancelMobileOpening();
+        mobileVisual = slideIndex;
+        mobileCompact = true;
+        calendar.classList.add('is-shut');
+        var match = slide.querySelector('.match') || slide;
+        mobileStep = Math.max(78, Math.min(116, Math.round(match.offsetHeight * 0.78)));
+        paintMobileStack(mobileVisual, true);
+
+        // Keep the fixture under the finger when the detail rows close.
+        var after = fixtureBounds(slide);
+        var center = parseFloat(calendar.style.getPropertyValue('--slide-center')) || calendar.clientHeight / 2;
+        calendar.style.setProperty('--slide-center', (center + before.top + before.height / 2 - after.top - after.height / 2) + 'px');
+    }
+
+    function finishMobileTravel(index, animate) {
+        var before = new Map();
+        if (animate && mobileCompact && typeof slides[index].animate === 'function') {
+            mobileVisible.forEach(function (visibleIndex) {
+                var slide = slides[visibleIndex];
+                var match = slide.querySelector('.match') || slide;
+                before.set(visibleIndex, {
+                    fixture: fixtureBounds(slide),
+                    height: match.getBoundingClientRect().height
+                });
+            });
+        }
+        resetMobileMotion();
+        jumpingHome = false;
+        slideIndex = index;
+        mobileVisual = index;
+        if (cardFitPending) {
+            queueCardFit();
+        }
+        layoutCarousel();
+        // Reveal only the selected box. Its final layout is measured once, outside the travel loop.
+        mobileVisible.forEach(function (visibleIndex) {
+            var start = before.get(visibleIndex);
+            if (!start) {
+                return;
+            }
+            var slide = slides[visibleIndex];
+            var fixture = fixtureBounds(slide);
+            var dy = start.fixture.top + start.fixture.height / 2 - fixture.top - fixture.height / 2;
+            var transform = slide.style.transform;
+            var from = { transform: 'translateY(' + dy.toFixed(2) + 'px) ' + transform };
+            var to = { transform: transform };
+            if (visibleIndex === index) {
+                var bounds = slide.getBoundingClientRect();
+                var half = start.height / 2;
+                var mid = fixture.top + fixture.height / 2;
+                var top = Math.max(0, mid - bounds.top - half);
+                var bottom = Math.max(0, bounds.bottom - mid - half);
+                from.clipPath = 'inset(' + top + 'px 0px ' + bottom + 'px 0px round 16px)';
+                to.clipPath = 'inset(0px 0px 0px 0px round 0px)';
+            }
+            var animation = slide.animate([from, to], { duration: 165, easing: 'cubic-bezier(0.2, 0.8, 0.25, 1)' });
+            mobileOpening.push(animation);
+            animation.onfinish = function () {
+                mobileOpening = mobileOpening.filter(function (item) { return item !== animation; });
+            };
+        });
+    }
+
+    function renderMobileFrame(now) {
+        mobileFrame = 0;
+        if (!mobileCompact) {
+            return;
+        }
+        if (mobileTravel) {
+            var progress = Math.min(1, (now - mobileTravel.started) / mobileTravel.duration);
+            mobileVisual = lerp(mobileTravel.from, mobileTravel.target, easeOutCubic(Math.max(0, progress)));
+            if (progress >= 1) {
+                var target = mobileTravel.target;
+                paintMobileStack(target, true);
+                finishMobileTravel(target, true);
+                return;
+            }
+        }
+        paintMobileStack(mobileVisual, true);
+        if (mobileTravel) {
+            queueMobileFrame();
+        }
+    }
+
+    function queueMobileFrame() {
+        if (!mobileFrame) {
+            mobileFrame = window.requestAnimationFrame(renderMobileFrame);
+        }
+    }
+
+    function animateMobileTo(index) {
+        var target = mobileIndex(index);
+        if (reduceMotion) {
+            finishMobileTravel(target, false);
+            return;
+        }
+        if (!mobileCompact && target === slideIndex) {
+            jumpingHome = false;
+            return;
+        }
+        startMobileTravel();
+        mobileTravel = {
+            from: mobileVisual,
+            target: target,
+            started: performance.now(),
+            duration: Math.max(95, Math.min(360, 100 + Math.abs(target - mobileVisual) * 84))
+        };
+        updateTodayJump();
+        queueMobileFrame();
     }
 
     function finishSlide(target) {
         var day = slides[target];
-        var match = day ? (day.querySelector('.match') || day) : null;
-        var before = match ? match.getBoundingClientRect() : null;
+        var match = day.querySelector('.match') || day;
+        var before = match.getBoundingClientRect();
         slideIndex = target;
         sliding = false;
         slideTarget = -1;
-        motionOffset = 0;
-        if (calendar.classList.contains('is-vertical') && !shutTravel) {
-            beginFlowUnfold();
-        }
-        calendar.classList.add('is-dragging', 'is-animating');
+        calendar.classList.add('is-dragging');
         layoutCarousel(true);
-        placeNav();
-        updateTodayJump();
-        if (!before || !match || reduceMotion) {
-            calendar.classList.remove('is-dragging');
-            placeStack(0);
-            settleVerticalTravel();
-            return;
-        }
         var after = match.getBoundingClientRect();
         var dx = before.left - after.left;
         var dy = before.top - after.top;
-        if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) {
+        if ((Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) || reduceMotion) {
             calendar.classList.remove('is-dragging');
-            placeStack(0);
-            settleVerticalTravel();
             return;
         }
         var base = day.style.transform;
-        var started = 0;
+        var started = performance.now();
         function settle(now) {
-            if (!started) {
-                started = now;
-            }
-            var t = Math.min(1, (now - started) / 160);
-            var ease = 1 - Math.pow(1 - t, 3);
-            day.style.transform = 'translate3d(' + (dx * (1 - ease)).toFixed(2) + 'px, ' + (dy * (1 - ease)).toFixed(2) + 'px, 0) ' + base;
+            var t = Math.min(1, Math.max(0, (now - started) / 160));
+            var remaining = 1 - easeOutCubic(t);
+            day.style.transform = 'translate3d(' + (dx * remaining).toFixed(2) + 'px, ' + (dy * remaining).toFixed(2) + 'px, 0) ' + base;
             if (t < 1) {
                 slideTimer = window.requestAnimationFrame(settle);
                 return;
@@ -1983,115 +1344,47 @@
             calendar.classList.remove('is-dragging');
             placeStack(0);
             placeNav();
-            settleVerticalTravel();
         }
         day.style.transform = 'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, 0) ' + base;
         slideTimer = window.requestAnimationFrame(settle);
-    }
-
-    function settleVerticalTravel() {
-        if (!calendar.classList.contains('is-vertical')) {
-            shutTravel = false;
-            return;
-        }
-        if (shutTravel) {
-            shutTravel = false;
-            openSettledCard();
-            return;
-        }
-        endFlowUnfold();
     }
 
     function animateToSlide(index, startVisual) {
         if (!calendar.classList.contains('is-carousel')) {
             return;
         }
-        if (index < 0 || index >= slides.length) {
-            placeStack(0);
-            updateTodayJump();
+        if (calendar.classList.contains('is-vertical')) {
+            animateMobileTo(index);
             return;
         }
-        if (index === slideIndex && (startVisual == null || Math.abs(startVisual - slideIndex) < 0.01)) {
-            motionOffset = 0;
-            calendar.classList.add('is-dragging');
+        if (index < 0 || index >= slides.length || (index === slideIndex && (startVisual == null || Math.abs(startVisual - slideIndex) < 0.01))) {
             placeStack(0);
-            calendar.classList.remove('is-dragging');
             updateTodayJump();
-            if (calendar.classList.contains('is-vertical')) {
-                endFlowUnfold();
-            }
             return;
         }
         cancelJump();
-        var from = startVisual == null ? slideIndex : startVisual;
-        var distance = Math.abs(index - from);
-        var farScroll = shutTravel;
-        shutTravel = calendar.classList.contains('is-vertical') && (farScroll || Math.round(distance) > 1);
-        if (calendar.classList.contains('is-vertical')) {
-            if (shutTravel) {
-                calendar.classList.remove('is-flow');
-                collapseForMotion();
-            } else {
-                beginFlowUnfold();
-            }
-        }
         if (reduceMotion) {
-            shutTravel = false;
             goToSlide(index, true);
             return;
         }
-        var duration = shutTravel
-            ? Math.max(300, Math.min(560, 220 + distance * 110))
-            : Math.max(280, Math.min(460, 220 + distance * 180));
-        var fromCenter = slideCenterValue();
-        var toCenter = fromCenter;
-        if (calendar.classList.contains('is-vertical')) {
-            centerSlides();
-            toCenter = slideCenterValue();
-            calendar.style.setProperty('--slide-center', fromCenter.toFixed(2) + 'px');
-            placeStackVisual(from);
-        }
+        var from = startVisual == null ? slideIndex : startVisual;
+        var duration = Math.max(280, Math.min(460, 220 + Math.abs(index - from) * 180));
         sliding = true;
         slideTarget = index;
         updateTodayJump();
-        calendar.classList.add('is-dragging', 'is-animating');
+        calendar.classList.add('is-dragging');
         var started = 0;
-        function ease(t) {
-            return 1 - Math.pow(1 - t, 3);
-        }
         function frame(now) {
             if (!started) {
                 started = now;
             }
-            tickCollapse(now);
             var t = Math.min(1, (now - started) / duration);
-            var p = ease(t);
-            if (calendar.classList.contains('is-vertical')) {
-                calendar.style.setProperty('--slide-center', (fromCenter + (toCenter - fromCenter) * p).toFixed(2) + 'px');
-            }
-            if (calendar.classList.contains('is-vertical') && !shutTravel) {
-                placeStackVisual(from + (index - from) * p, index, p);
-            } else {
-                placeStackVisual(from + (index - from) * p);
-            }
+            placeStackVisual(lerp(from, index, easeOutCubic(t)));
             if (t < 1) {
                 slideTimer = window.requestAnimationFrame(frame);
                 return;
             }
             slideTimer = 0;
-            motionOffset = 0;
-            if (collapseAnim) {
-                finishCollapseNow();
-            }
-            if (index === slideIndex) {
-                sliding = false;
-                slideTarget = -1;
-                calendar.classList.remove('is-dragging');
-                placeStack(0);
-                updateTodayJump();
-                settleVerticalTravel();
-                return;
-            }
             finishSlide(index);
         }
         slideTimer = window.requestAnimationFrame(frame);
@@ -2101,56 +1394,39 @@
         if (!keepJump) {
             cancelJump();
         }
-        frozenShift = null;
-        if (!calendar.classList.contains('is-carousel')) {
-            return;
-        }
-        if (index < 0 || index >= slides.length || index === slideIndex) {
+        if (index >= 0 && index < slides.length) {
+            slideIndex = index;
+            layoutCarousel();
+        } else {
             placeStack(0);
             updateTodayJump();
-            return;
-        }
-        slideIndex = index;
-        layoutCarousel();
-        settleCards();
-        centerSlides();
-        placeNav();
-        updateTodayJump();
-        if (calendar.classList.contains('is-vertical')) {
-            endFlowUnfold();
         }
     }
 
-    function moveSlide(step, keepJump) {
-        if (keepJump || reduceMotion) {
-            goToSlide(slideIndex + step, keepJump);
-            return;
+    function moveSlide(step) {
+        if (calendar.classList.contains('is-vertical')) {
+            animateMobileTo(mobileDestination() + step);
+        } else if (reduceMotion) {
+            goToSlide(slideIndex + step);
+        } else if (!sliding) {
+            animateToSlide(slideIndex + step, slideIndex);
         }
-        if (sliding) {
-            return;
-        }
-        animateToSlide(slideIndex + step, slideIndex);
     }
 
     function jumpToCurrent() {
-        cancelJump();
         var target = currentMatchIndex();
+        if (calendar.classList.contains('is-vertical')) {
+            jumpingHome = true;
+            animateMobileTo(target);
+            return;
+        }
+        cancelJump();
         jumpingHome = true;
         updateTodayJump();
-        if (calendar.classList.contains('is-vertical')) {
-            shutCards();
-        }
         if (reduceMotion || Math.abs(target - slideIndex) <= 1) {
             jumpingHome = false;
             goToSlide(target, true);
-            if (calendar.classList.contains('is-vertical')) {
-                endFlowUnfold();
-            }
             return;
-        }
-        frozenShift = {};
-        for (var freeze = -slides.length; freeze <= slides.length; freeze += 1) {
-            frozenShift[freeze] = restingShift(freeze);
         }
         calendar.classList.add('is-rewinding');
         slides.forEach(function (slide) {
@@ -2160,78 +1436,28 @@
         var distance = target - from;
         var duration = Math.min(740, 210 + Math.abs(distance) * 105);
         var started = 0;
-        function ease(t) {
-            return 1 - Math.pow(1 - t, 3);
-        }
         function frame(now) {
             if (!started) {
                 started = now;
             }
             var t = Math.min(1, (now - started) / duration);
-            placeStackVisual(from + distance * ease(t));
+            placeStackVisual(lerp(from, target, easeOutCubic(t)));
             if (t < 1) {
                 jumpTimer = window.requestAnimationFrame(frame);
                 return;
             }
             jumpTimer = 0;
             jumpingHome = false;
-            finishRewind(target);
+            calendar.classList.remove('is-rewinding');
+            finishSlide(target);
         }
         jumpTimer = window.requestAnimationFrame(frame);
     }
 
-    function finishRewind(target) {
-        var day = slides[target];
-        var match = day ? (day.querySelector('.match') || day) : null;
-        var before = match ? match.getBoundingClientRect() : null;
-        frozenShift = null;
-        slideIndex = target;
-        calendar.classList.remove('is-rewinding');
-        calendar.classList.add('is-dragging', 'is-animating');
-        collapseForMotion();
-        layoutCarousel(true);
-        if (!before || !match || reduceMotion) {
-            calendar.classList.remove('is-dragging');
-            placeStack(0);
-            openSettledCard();
-            return;
-        }
-        var after = match.getBoundingClientRect();
-        var dx = before.left - after.left;
-        var dy = before.top - after.top;
-        if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) {
-            calendar.classList.remove('is-dragging');
-            openSettledCard();
-            return;
-        }
-        var base = day.style.transform;
-        var started = 0;
-        var duration = 140;
-        function settle(now) {
-            if (!started) {
-                started = now;
-            }
-            var t = Math.min(1, (now - started) / duration);
-            var ease = 1 - Math.pow(1 - t, 3);
-            var x = (dx * (1 - ease)).toFixed(2);
-            var y = (dy * (1 - ease)).toFixed(2);
-            day.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0) ' + base;
-            if (t < 1) {
-                jumpTimer = window.requestAnimationFrame(settle);
-                return;
-            }
-            jumpTimer = 0;
-            calendar.classList.remove('is-dragging');
-            placeStack(0);
-            placeNav();
-            openSettledCard();
-        }
-        day.style.transform = 'translate3d(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px, 0) ' + base;
-        jumpTimer = window.requestAnimationFrame(settle);
-    }
-
     function showNext() {
-        layoutCarousel();
+        if (!mobileCompact && !drag && !sliding) {
+            layoutCarousel();
+        }
     }
     if ('scrollRestoration' in history) {
         history.scrollRestoration = 'manual';
@@ -2308,7 +1534,16 @@
         showNext();
         updateFade();
     });
+    var calendarWidth = window.innerWidth;
     window.addEventListener('resize', function () {
+        var widthChanged = window.innerWidth !== calendarWidth;
+        calendarWidth = window.innerWidth;
+        if (widthChanged) {
+            queueCardFit();
+        }
+        if (mobileCompact || drag) {
+            return;
+        }
         updateFade();
         clearDesktopJumpGap();
         centerSlides();
@@ -2322,197 +1557,176 @@
 
     if (desktopQuery.addEventListener) {
         desktopQuery.addEventListener('change', function () {
+            if (mobileTravel) {
+                slideIndex = mobileTravel.target;
+            } else if (mobileCompact) {
+                slideIndex = Math.round(mobileVisual);
+            }
+            drag = null;
+            cancelJump();
+            resetMobileMotion();
+            mobileVisible = [];
+            mobileSelection = -1;
+            clearSlides();
             showNext();
             updateFade();
-            settleCards();
+            queueCardFit();
         });
     }
 
     calendar.addEventListener('pointerdown', function (event) {
-        if (!calendar.classList.contains('is-carousel') || event.button !== 0) {
+        if (!calendar.classList.contains('is-carousel') || slides.length < 2 || drag || !event.isPrimary || event.button !== 0) {
             return;
         }
-        if (event.target.closest('.cal-nav, a, button, input, label')) {
+        suppressClick = false;
+        var vertical = calendar.classList.contains('is-vertical');
+        if ((!vertical || event.pointerType !== 'touch') && event.target.closest('.cal-nav, a, button, input, label')) {
             return;
         }
-        if (sliding && slideTarget >= 0) {
-            var pending = slideTarget;
-            cancelJump();
-            if (pending !== slideIndex) {
-                slideIndex = pending;
-                layoutCarousel();
-            } else {
-                placeStack(0);
-            }
+        if (!vertical && sliding && slideTarget >= 0) {
+            goToSlide(slideTarget);
         }
-        if (calendar.classList.contains('is-vertical') && (calendar.classList.contains('is-unfolding') || calendar.classList.contains('is-flow') || cardShut || collapseAnim || openTimer)) {
-            beginFlowUnfold();
-        } else if (calendar.classList.contains('is-unfolding') || cardShut || collapseAnim) {
-            collapseForMotion();
-        }
-        motionOffset = 0;
         drag = {
             id: event.pointerId,
+            vertical: vertical,
             x: event.clientX,
             y: event.clientY,
+            started: event.timeStamp,
+            lastPoint: vertical ? event.clientY : event.clientX,
+            lastTime: event.timeStamp,
             moved: false,
-            offset: 0,
-            raw: 0,
             far: false,
-            step: 0,
-            openStep: 0,
-            rawAtFar: 0,
-            visualAtFar: 0,
-            last: calendar.classList.contains('is-vertical') ? event.clientY : event.clientX,
-            lastTime: performance.now(),
-            started: performance.now(),
+            offset: 0,
             velocity: 0
         };
-        try {
-            calendar.setPointerCapture(event.pointerId);
-        } catch (err) {
+        if (!vertical) {
+            drag.step = desktopSideShift();
         }
     });
 
-    calendar.addEventListener('pointermove', function (event) {
-        if (!drag || drag.id !== event.pointerId) {
-            return;
-        }
+    function updateDrag(event) {
         var dx = event.clientX - drag.x;
         var dy = event.clientY - drag.y;
-        var vertical = calendar.classList.contains('is-vertical');
-        var primary = vertical ? dy : dx;
-        var secondary = vertical ? dx : dy;
-        if (Math.abs(primary) > 8 && Math.abs(primary) > Math.abs(secondary)) {
-            var now = performance.now();
-            var point = vertical ? event.clientY : event.clientX;
-            var dt = Math.max(8, now - drag.lastTime);
-            drag.velocity = (point - drag.last) / dt;
-            drag.last = point;
-            drag.lastTime = now;
+        var primary = drag.vertical ? dy : dx;
+        var secondary = drag.vertical ? dx : dy;
+        if (!drag.moved) {
+            if (Math.abs(primary) <= 8 || Math.abs(primary) <= Math.abs(secondary)) {
+                return;
+            }
             drag.moved = true;
-            drag.raw = primary > 0 ? primary - 8 : primary + 8;
-            drag.offset = drag.raw;
-            if (vertical) {
-                event.preventDefault();
-                if (!drag.step) {
-                    if (!calendar.classList.contains('is-flow')) {
-                        beginFlowUnfold();
-                    }
-                    drag.step = Math.max(108, stackStepSize());
-                    drag.openStep = drag.step;
-                }
-                var step = drag.step;
-                var held = now - drag.started > 280;
-                var stillDragging = Math.abs(drag.velocity) < 0.35;
-                if (!drag.far && Math.abs(drag.raw) > drag.openStep * 1.08 && (held || (stillDragging && Math.abs(drag.raw) > drag.openStep * 1.2))) {
-                    drag.visualAtFar = slideIndex - (drag.raw / drag.openStep);
-                    drag.rawAtFar = drag.raw;
-                    drag.far = true;
-                    shutTravel = true;
-                    calendar.classList.remove('is-flow');
-                    collapseForMotion();
-                    drag.step = stackStepSize();
-                    step = drag.step;
-                }
-                if (drag.far) {
-                    drag.offset = (slideIndex - drag.visualAtFar) * drag.step + (drag.raw - drag.rawAtFar);
-                }
-                if (!drag.far) {
-                    beginFlowUnfold();
-                }
-                var maxSteps = drag.offset < 0
-                    ? Math.max(0, slides.length - 1 - slideIndex)
-                    : Math.max(0, slideIndex);
-                var maxDrag = step * (drag.far ? maxSteps + 0.28 : 1.08);
-                if (!drag.far) {
-                    maxDrag = step * 1.08;
-                }
-                if (drag.offset > maxDrag) {
-                    drag.offset = maxDrag;
-                } else if (drag.offset < -maxDrag) {
-                    drag.offset = -maxDrag;
+            if (event.type === 'pointermove') {
+                try {
+                    calendar.setPointerCapture(event.pointerId);
+                } catch (err) {
+                    // The browser can end a pointer before a queued move is delivered.
                 }
             }
-            motionOffset = drag.offset;
-            calendar.classList.add('is-dragging', 'is-animating');
-            placeStack(drag.offset);
-            queueMotionFrame();
+            if (drag.vertical) {
+                drag.base = mobileDestination();
+                startMobileTravel();
+                drag.startVisual = mobileVisual;
+                mobileTravel = null;
+                jumpingHome = false;
+            } else {
+                cancelJump();
+                calendar.classList.add('is-dragging');
+            }
         }
-    }, { passive: false });
+        var point = drag.vertical ? event.clientY : event.clientX;
+        if (point !== drag.lastPoint) {
+            drag.velocity = (point - drag.lastPoint) / Math.max(8, event.timeStamp - drag.lastTime);
+            drag.lastPoint = point;
+            drag.lastTime = event.timeStamp;
+        }
+        var previousOffset = drag.offset;
+        drag.offset = Math.sign(primary) * Math.max(0, Math.abs(primary) - 8);
+        if (!drag.vertical) {
+            placeStack(drag.offset);
+            return;
+        }
+        if (!drag.far && event.timeStamp - drag.started >= 220 && Math.abs(primary) >= 54) {
+            drag.far = true;
+        }
+        if (drag.far) {
+            // Use each movement increment so reversing at either end responds immediately.
+            var previousVisual = drag.visual === undefined ? drag.startVisual : drag.visual;
+            drag.visual = mobileIndex(previousVisual - (drag.offset - previousOffset) / mobileStep);
+        } else {
+            var distance = Math.max(-1, Math.min(1, drag.offset / mobileStep));
+            drag.visual = mobileIndex(drag.startVisual - distance);
+        }
+        mobileVisual = drag.visual;
+        queueMobileFrame();
+    }
 
-    calendar.addEventListener('pointerup', function (event) {
+    calendar.addEventListener('pointermove', function (event) {
+        if (drag && drag.id === event.pointerId) {
+            updateDrag(event);
+        }
+    });
+
+    window.addEventListener('pointerup', function (event) {
         if (!drag || drag.id !== event.pointerId) {
             return;
         }
-        var dx = event.clientX - drag.x;
-        var dy = event.clientY - drag.y;
-        var moved = drag.moved;
-        var offset = drag.offset;
-        var velocity = drag.velocity || 0;
-        var vertical = calendar.classList.contains('is-vertical');
-        var far = !!drag.far;
-        var step = drag.step || stackStepSize();
+        if ((drag.vertical ? event.clientY : event.clientX) !== drag.lastPoint) {
+            updateDrag(event);
+        }
+        var released = drag;
         drag = null;
-        if (dragFrame) {
-            window.cancelAnimationFrame(dragFrame);
-            dragFrame = 0;
+        if (!released.moved) {
+            return;
         }
-        motionOffset = offset;
-        if (vertical && moved && !far) {
-            beginFlowUnfold();
+
+        suppressClick = true;
+        var distance = Math.abs(released.offset);
+        var flick = event.timeStamp - released.lastTime < 90
+            && Math.abs(released.velocity) > 0.45
+            && Math.sign(released.velocity) === Math.sign(released.offset)
+            && distance >= 12;
+        var direction = released.offset < 0 ? 1 : -1;
+        if (released.vertical) {
+            var target = released.base;
+            if (released.far) {
+                target = Math.round(released.visual);
+            } else if (distance >= 25 || flick) {
+                target += direction;
+            }
+            animateMobileTo(target);
+            return;
         }
-        var delta = vertical ? dy : dx;
-        var threshold = Math.max(36, step * 0.28);
-        if (moved) {
-            placeStack(offset);
+        var threshold = Math.max(36, released.step * 0.28);
+        var target = slideIndex + (distance >= threshold || flick ? direction : 0);
+        animateToSlide(mobileIndex(target), slideIndex - released.offset / released.step);
+    });
+
+    function cancelPointer(event) {
+        if (!drag || drag.id !== event.pointerId) {
+            return;
         }
-        var flung = Math.abs(velocity) > 0.45 && Math.abs(delta) > 16 && Math.sign(velocity) === Math.sign(delta);
-        var visual = slideIndex - (offset / step);
-        if (!moved || (!far && Math.abs(delta) < threshold && !flung)) {
-            shutTravel = far;
-            animateToSlide(far ? Math.max(0, Math.min(slides.length - 1, Math.round(visual))) : slideIndex, visual);
+        var cancelled = drag;
+        drag = null;
+        if (!cancelled.moved) {
             return;
         }
         suppressClick = true;
-        var target = slideIndex + (delta < 0 ? 1 : -1);
-        if (vertical && far) {
-            target = Math.round(visual);
-            if (flung && target === slideIndex) {
-                target = slideIndex + (delta < 0 ? 1 : -1);
-            }
-            target = Math.max(0, Math.min(slides.length - 1, target));
-            shutTravel = true;
-        } else if (vertical) {
-            target = Math.max(slideIndex - 1, Math.min(slideIndex + 1, Math.round(visual)));
-            if (flung && target === slideIndex) {
-                target = slideIndex + (delta < 0 ? 1 : -1);
-            }
-            target = Math.max(0, Math.min(slides.length - 1, target));
-            shutTravel = false;
+        if (cancelled.vertical) {
+            animateMobileTo(cancelled.far ? Math.round(cancelled.visual) : cancelled.base);
+        } else {
+            animateToSlide(slideIndex, slideIndex - cancelled.offset / cancelled.step);
         }
-        animateToSlide(target, visual);
-    });
+    }
 
-    calendar.addEventListener('pointercancel', function () {
-        var offset = drag ? drag.offset : 0;
-        var far = !!(drag && drag.far);
-        var step = drag && drag.step ? drag.step : stackStepSize();
-        drag = null;
-        if (dragFrame) {
-            window.cancelAnimationFrame(dragFrame);
-            dragFrame = 0;
+    calendar.addEventListener('pointercancel', cancelPointer);
+    calendar.addEventListener('lostpointercapture', function (event) {
+        // Touch initially captures on the tapped child. Its capture is released when the calendar takes over.
+        if (event.target === calendar) {
+            cancelPointer(event);
         }
-        motionOffset = offset;
-        if (calendar.classList.contains('is-vertical') && offset && !far) {
-            beginFlowUnfold();
-        }
-        shutTravel = far;
-        animateToSlide(far ? Math.max(0, Math.min(slides.length - 1, Math.round(slideIndex - (offset / step)))) : slideIndex, slideIndex - (offset / step));
     });
 
     calendar.addEventListener('click', function (event) {
-        if (suppressClick) {
+        if (suppressClick && event.detail !== 0) {
             suppressClick = false;
             event.preventDefault();
             event.stopPropagation();
@@ -2526,9 +1740,9 @@
             return;
         }
         var index = slides.indexOf(slide);
-        var jump = index - slideIndex;
+        var jump = Math.abs(index - slideIndex);
         var reach = calendar.classList.contains('is-vertical') ? 3 : 1;
-        if (index < 0 || Math.abs(jump) < 1 || Math.abs(jump) > reach) {
+        if (index < 0 || jump < 1 || jump > reach) {
             return;
         }
         event.preventDefault();
@@ -2536,14 +1750,44 @@
         animateToSlide(index, slideIndex);
     }, true);
 
+    function scrollMobile(event) {
+        var delta = event.deltaY;
+        if (!delta || Math.abs(delta) <= Math.abs(event.deltaX) || event.ctrlKey) {
+            return;
+        }
+        event.preventDefault();
+        if (drag) {
+            return;
+        }
+        var direction = Math.sign(delta);
+        var discrete = event.deltaMode !== 0 || Math.abs(delta) === 100 || Math.abs(delta) === 120;
+        if (discrete) {
+            moveSlide(direction);
+            return;
+        }
+        // A trackpad sends a burst of events for one swipe, including momentum.
+        if (event.timeStamp - mobileWheel.last > 140 || direction !== mobileWheel.direction) {
+            mobileWheel.direction = direction;
+            mobileWheel.distance = 0;
+            mobileWheel.consumed = false;
+        }
+        mobileWheel.last = event.timeStamp;
+        mobileWheel.distance += Math.abs(delta);
+        if (!mobileWheel.consumed && mobileWheel.distance >= 26) {
+            mobileWheel.consumed = true;
+            moveSlide(direction);
+        }
+    }
+
     calendar.addEventListener('wheel', function (event) {
         if (!calendar.classList.contains('is-carousel') || slides.length < 2) {
             return;
         }
-        var vertical = calendar.classList.contains('is-vertical');
-        var delta = vertical
-            ? event.deltaY
-            : (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : 0);
+        if (calendar.classList.contains('is-vertical')) {
+            scrollMobile(event);
+            return;
+        }
+        var delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : 0;
         if (Math.abs(delta) < 16 || Date.now() < wheelLock) {
             return;
         }

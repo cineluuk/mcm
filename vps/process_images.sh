@@ -22,6 +22,9 @@ LAST_LUT_SYNC=0
 PENDING_RETRY_EVERY=20
 LAST_PENDING_RETRY=0
 STAMP_DIR="$OUTPUT/.uploaded"
+PHOTO_TTL_MINUTES=$((48 * 60))
+CLEANUP_EVERY=60
+LAST_CLEANUP=0
 
 if [ "${1:-}" = "--once" ]; then
     ONCE=1
@@ -42,6 +45,36 @@ fi
 
 log() {
     echo "$LOG_PREFIX $*"
+}
+
+photo_expired() {
+    local mtime
+    mtime=$(stat -c%Y -- "$1" 2>/dev/null) || return 1
+    [ "$(( $(date +%s) - mtime ))" -ge "$((PHOTO_TTL_MINUTES * 60))" ]
+}
+
+cleanup_expired_photos() {
+    local now stamp
+    now=$(date +%s)
+    if [ $((now - LAST_CLEANUP)) -lt "$CLEANUP_EVERY" ]; then
+        return 0
+    fi
+    LAST_CLEANUP=$now
+
+    # find rounds down to whole minutes, so +2879 starts at 48 hours.
+    if ! find "$INPUT_CLUBS" -mindepth 2 -maxdepth 2 -type f -iname '*.arw' \
+        -mmin "+$((PHOTO_TTL_MINUTES - 1))" -delete; then
+        log "Alte RAW-Dateien konnten nicht vollständig bereinigt werden."
+    fi
+    if ! find "$OUTPUT" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+        -mmin "+$((PHOTO_TTL_MINUTES - 1))" -delete; then
+        log "Alte JPEG-Dateien konnten nicht vollständig bereinigt werden."
+    fi
+    for stamp in "$STAMP_DIR/"*.[jJ][pP][gG] "$STAMP_DIR/"*.[jJ][pP][eE][gG]; do
+        [ -f "$stamp" ] || continue
+        [ ! -f "$OUTPUT/${stamp##*/}" ] || continue
+        rm -f -- "$stamp" || log "Verwaiste Upload-Markierung konnte nicht gelöscht werden."
+    done
 }
 
 have_ftp() {
@@ -93,7 +126,7 @@ file_ready() {
     now=$(date +%s)
     mtime=$(stat -c%Y "$file" 2>/dev/null || echo 0)
     age=$((now - mtime))
-    [ "$age" -ge 2 ]
+    [ "$age" -ge 2 ] && [ "$age" -lt "$((PHOTO_TTL_MINUTES * 60))" ]
 }
 
 read_iso() {
@@ -177,6 +210,7 @@ resize_gallery_jpeg() {
     tmp="${src%.jpg}.resize.jpg"
     if command -v convert >/dev/null 2>&1; then
         if convert "$src" -auto-orient -resize "${max}x${max}>" -quality 88 "$tmp" && [ -f "$tmp" ]; then
+            touch -r "$src" "$tmp"
             mv "$tmp" "$src"
             rm -f "$(stamp_path "$src")"
             log "JPEG verkleinert auf max. ${max}px: $(basename "$src")"
@@ -184,6 +218,7 @@ resize_gallery_jpeg() {
         fi
     elif command -v ffmpeg >/dev/null 2>&1; then
         if ffmpeg -y -loglevel error -i "$src" -vf "scale='min(${max},iw)':'min(${max},ih)':force_original_aspect_ratio=decrease" -q:v 3 -frames:v 1 "$tmp" && [ -f "$tmp" ]; then
+            touch -r "$src" "$tmp"
             mv "$tmp" "$src"
             rm -f "$(stamp_path "$src")"
             log "JPEG verkleinert auf max. ${max}px: $(basename "$src")"
@@ -312,6 +347,9 @@ retry_pending_uploads() {
     shopt -s nullglob
     for src in "$OUTPUT"/*.jpg "$OUTPUT"/*.JPG "$OUTPUT"/*.jpeg "$OUTPUT"/*.JPEG; do
         [ -f "$src" ] || continue
+        if photo_expired "$src"; then
+            continue
+        fi
         resize_gallery_jpeg "$src" || true
         if gallery_has_file "$src"; then
             continue
@@ -347,6 +385,9 @@ process_one() {
     out="$OUTPUT/${slug}__${name}.jpg"
     start=$(date +%s)
 
+    if [ -f "$out" ] && photo_expired "$out"; then
+        rm -f -- "$out" "$(stamp_path "$out")" || return 1
+    fi
     if [ -f "$out" ]; then
         resize_gallery_jpeg "$out" || true
         finish_if_uploaded "$file" "$out" "$slug/$filename"
@@ -385,7 +426,9 @@ process_one() {
 
 process_queue() {
     local file processed=0
-    while file=$(next_ready_file); do
+    while true; do
+        cleanup_expired_photos
+        file=$(next_ready_file) || break
         if process_one "$file"; then
             processed=$((processed + 1))
         else
@@ -400,6 +443,7 @@ log "Worker gestartet."
 sync_luts || true
 
 while true; do
+    cleanup_expired_photos
     if next_ready_file >/dev/null; then
         process_queue
         continue

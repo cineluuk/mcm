@@ -43,10 +43,10 @@ $ownSide = ($awayClub !== '' && club_ref($awayClub) === $ownRef) ? 'away' : 'hom
 $ownPlayers = club_players((string) $user['club']);
 $homePlayers = $homeClub === ''
     ? ($ownSide === 'home' ? $ownPlayers : [])
-    : (club_ref($homeClub) === $ownRef ? $ownPlayers : club_players($homeClub));
+    : (club_ref($homeClub) === $ownRef ? $ownPlayers : club_players($homeClub, false));
 $awayPlayers = $awayClub === ''
     ? ($ownSide === 'away' ? $ownPlayers : [])
-    : (club_ref($awayClub) === $ownRef ? $ownPlayers : club_players($awayClub));
+    : (club_ref($awayClub) === $ownRef ? $ownPlayers : club_players($awayClub, false));
 
 page_start($graphic['title'], false, true);
 echo graphic_font_face_css($club, $kind);

@@ -84,6 +84,7 @@ foreach (mcm_allowed_langs() as $code) {
         'login_locked' => i18n_catalog()['login_locked'][$code],
         'login_legal' => i18n_catalog()['login_legal'][$code],
         'privacy_link' => i18n_catalog()['privacy_link'][$code],
+        'manual_link' => i18n_catalog()['manual_link'][$code],
         'terms_link' => i18n_catalog()['terms_link'][$code],
     ];
 }
@@ -103,7 +104,7 @@ foreach (mcm_allowed_langs() as $code) {
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <?= favicon_tags() ?>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=360">
+    <link rel="stylesheet" href="/css/app.css?v=361">
     <link rel="preload" as="image" href="/assets/mcm-logo.webp?v=8">
     <?php if ($selectedLogo !== ''): ?>
     <link rel="preload" as="image" href="<?= h($selectedLogo) ?>">
@@ -385,16 +386,12 @@ foreach (mcm_allowed_langs() as $code) {
         if (legal && pack.login_legal) {
             legal.textContent = pack.login_legal;
         }
-        var links = document.querySelector('.legal-links');
-        if (links) {
-            var anchors = links.querySelectorAll('a');
-            if (anchors[0] && pack.privacy_link) {
-                anchors[0].textContent = pack.privacy_link;
+        document.querySelectorAll('.legal-links a[data-label-key]').forEach(function (link) {
+            var label = pack[link.dataset.labelKey];
+            if (label) {
+                link.textContent = label;
             }
-            if (anchors[1] && pack.terms_link) {
-                anchors[1].textContent = pack.terms_link;
-            }
-        }
+        });
         var error = document.querySelector('.form-error');
         if (error) {
             var mail = error.querySelector('a');

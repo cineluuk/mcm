@@ -5486,19 +5486,15 @@ img.club-mini[hidden] {
         border: 0;
         padding: 0;
         opacity: 0;
+        visibility: hidden;
         pointer-events: none;
         z-index: 0;
         transform: translate3d(-50%, -50%, 0) scale(0.88);
         transition: none;
     }
 
-    .calendar.is-carousel.is-vertical.is-dragging .day,
-    .calendar.is-carousel.is-vertical.is-rewinding .day,
-    .calendar.is-carousel.is-vertical.is-unfolding .day,
-    .calendar.is-carousel.is-vertical.is-animating .day,
-    .calendar.is-carousel.is-vertical.is-flow .day {
-        transition: none;
-        will-change: transform, opacity;
+    .calendar.is-carousel.is-vertical .day.is-visible {
+        visibility: visible;
     }
 
     .calendar.is-carousel.is-vertical .day.is-current {
@@ -5516,7 +5512,8 @@ img.club-mini[hidden] {
         pointer-events: auto;
     }
 
-    .calendar.is-carousel.is-vertical .day.is-current .match {
+    .calendar.is-carousel.is-vertical:not(.is-shut) .day.is-current .match,
+    .calendar.is-carousel.is-vertical.is-shut .day.is-travel-focus .match {
         background: #242424;
         border-color: rgba(255, 255, 255, 0.92);
         box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
@@ -5538,170 +5535,13 @@ img.club-mini[hidden] {
 
     .calendar.is-carousel.is-vertical .day:not(.is-current) .day-label,
     .calendar.is-carousel.is-vertical .day:not(.is-current) .match-actions,
-    .calendar.is-carousel.is-vertical .day:not(.is-current) .edit-match,
     .calendar.is-carousel.is-vertical .day:not(.is-current) .meta-row,
-    .calendar.is-carousel.is-vertical .day:not(.is-current) .meta,
-    .calendar.is-carousel.is-vertical.is-rewinding .day-label,
-    .calendar.is-carousel.is-vertical.is-rewinding .match-actions,
-    .calendar.is-carousel.is-vertical.is-rewinding .edit-match,
-    .calendar.is-carousel.is-vertical.is-rewinding .meta-row,
-    .calendar.is-carousel.is-vertical.is-rewinding .meta,
-    .calendar.is-carousel.is-vertical.is-shut .day.is-current .day-label,
-    .calendar.is-carousel.is-vertical.is-shut .day.is-current .match-actions,
-    .calendar.is-carousel.is-vertical.is-shut .day.is-current .edit-match,
-    .calendar.is-carousel.is-vertical.is-shut .day.is-current .meta-row,
-    .calendar.is-carousel.is-vertical.is-shut .day.is-current .meta {
+    .calendar.is-carousel.is-vertical.is-shut .day .day-label,
+    .calendar.is-carousel.is-vertical.is-shut .day .match-actions,
+    .calendar.is-carousel.is-vertical.is-shut .day .meta-row,
+    .calendar.is-carousel.is-vertical.is-shut .day .live,
+    .calendar.is-carousel.is-vertical.is-shut .day .lock {
         display: none;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current .day-label,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current .meta-row,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current .match-actions {
-        display: block;
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current .meta-row {
-        display: grid;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current .match-actions {
-        display: flex;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current:not(.is-open) .day-label,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current:not(.is-open) .meta-row,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current:not(.is-open) .match-actions,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current:not(.is-open) .edit-match,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current:not(.is-open) .meta {
-        max-height: 0;
-        min-height: 0;
-        margin-top: 0;
-        margin-bottom: 0;
-        padding-top: 0;
-        padding-bottom: 0;
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .day-label {
-        max-height: var(--unfold-label, 2.8em);
-        opacity: 1;
-        transition: none;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .meta-row {
-        max-height: var(--unfold-meta, 48px);
-        opacity: 1;
-        transition: none;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .match-actions {
-        max-height: var(--unfold-actions, 160px);
-        margin-top: 14px;
-        opacity: 1;
-        transition: none;
-    }
-
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .meta,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .edit-match {
-        opacity: 1;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day:not(.is-current) .day-label,
-    .calendar.is-carousel.is-vertical.is-flow .day.is-current .day-label,
-    .calendar.is-carousel.is-vertical.is-flow .day .day-label,
-    .calendar.is-carousel.is-vertical.is-flow.is-rewinding .day .day-label {
-        display: block;
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day .meta,
-    .calendar.is-carousel.is-vertical.is-flow.is-rewinding .day .meta {
-        display: flex;
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day .edit-match,
-    .calendar.is-carousel.is-vertical.is-flow.is-rewinding .day .edit-match {
-        display: grid;
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day.is-open .day-label {
-        position: relative;
-        z-index: 2;
-        text-shadow: 0 1px 10px #000, 0 0 14px #000;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day .meta-row,
-    .calendar.is-carousel.is-vertical.is-flow.is-rewinding .day .meta-row {
-        display: grid;
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day .match-actions,
-    .calendar.is-carousel.is-vertical.is-flow.is-rewinding .day .match-actions {
-        display: flex;
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-flow .day:not(.is-open) .day-label,
-    .calendar.is-carousel.is-vertical.is-flow .day:not(.is-open) .meta-row,
-    .calendar.is-carousel.is-vertical.is-flow .day:not(.is-open) .match-actions,
-    .calendar.is-carousel.is-vertical.is-flow .day:not(.is-open) .edit-match,
-    .calendar.is-carousel.is-vertical.is-flow .day:not(.is-open) .meta,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .day-label,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .meta-row,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .match-actions,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .edit-match,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .meta {
-        overflow: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure {
-        visibility: hidden;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .day-label,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure:not(.is-current) .day-label {
-        display: block;
-        max-height: none;
-        opacity: 1;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .meta,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure:not(.is-current) .meta {
-        display: flex;
-        max-height: none;
-        opacity: 1;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .edit-match,
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure:not(.is-current) .edit-match {
-        display: grid;
-        max-height: none;
-        opacity: 1;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .meta-row {
-        display: grid;
-        max-height: none;
-        opacity: 1;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day.is-measure .match-actions {
-        display: flex;
-        max-height: none;
-        opacity: 1;
-    }
-
-    .calendar.is-carousel.is-vertical.is-measuring .day-label,
-    .calendar.is-carousel.is-vertical.is-measuring .meta-row,
-    .calendar.is-carousel.is-vertical.is-measuring .match-actions,
-    .calendar.is-carousel.is-vertical.is-measuring .meta,
-    .calendar.is-carousel.is-vertical.is-measuring .edit-match {
-        transition: none;
     }
 }
 
@@ -5734,13 +5574,6 @@ img.club-mini[hidden] {
 }
 
 @media (max-width: 1100px) and (prefers-reduced-motion: reduce) {
-    .calendar.is-carousel.is-vertical .day,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .day-label,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .meta-row,
-    .calendar.is-carousel.is-vertical.is-unfolding .day.is-current.is-open .match-actions {
-        transition: none;
-    }
-
     .home:not(.is-editing) .home-actions,
     .today-jump {
         transition: none;

@@ -79,7 +79,7 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     <title>{$safe}</title>
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=360">
+    <link rel="stylesheet" href="/css/app.css?v=361">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
@@ -238,10 +238,18 @@ function club_button_theme_attr(): string
 
 function render_legal_links(): void
 {
+    $links = [
+        'privacy_link' => '/privacy.php',
+        'manual_link' => '/MCM_Dokumentation_DE.pdf',
+        'terms_link' => '/terms.php',
+    ];
     echo '<p class="legal-links">';
-    echo '<a href="/privacy.php">' . h(t('privacy_link')) . '</a>';
-    echo '<span aria-hidden="true"> · </span>';
-    echo '<a href="/terms.php">' . h(t('terms_link')) . '</a>';
+    $separator = '';
+    foreach ($links as $key => $path) {
+        $external = $key === 'manual_link' ? ' target="_blank" rel="noopener noreferrer"' : '';
+        echo $separator . '<a href="' . h($path) . '" data-label-key="' . h($key) . '"' . $external . '>' . h(t($key)) . '</a>';
+        $separator = '<span aria-hidden="true"> · </span>';
+    }
     echo '</p>';
 }
 
@@ -464,38 +472,44 @@ function gallery_photo_expired(string $path): bool
 {
     $mtime = @filemtime($path);
 
-    return $mtime === false || $mtime < (time() - gallery_photo_ttl());
+    return $mtime === false || $mtime <= (time() - gallery_photo_ttl());
 }
 
-function delete_gallery_photo(string $name): void
+function delete_gallery_photo(string $name): bool
 {
     $name = basename($name);
     $path = __DIR__ . '/uploads/processed/' . $name;
-    if (is_file($path)) {
-        @unlink($path);
+    clearstatcache(true, $path);
+    if (is_file($path) && !gallery_photo_expired($path)) {
+        return true;
+    }
+    if (is_file($path) && !@unlink($path) && is_file($path)) {
+        return false;
     }
     $thumb = gallery_thumb_file($name);
-    if (is_file($thumb)) {
-        @unlink($thumb);
+    if (is_file($thumb) && !@unlink($thumb) && is_file($thumb)) {
+        return false;
     }
     if (!function_exists('db')) {
-        return;
+        return true;
     }
     try {
         $stmt = db()->prepare('DELETE FROM mcm_photos WHERE filename = :filename');
         $stmt->execute(['filename' => $name]);
     } catch (Throwable $e) {
-        return;
+        return false;
     }
+
+    return true;
 }
 
-function purge_expired_gallery_photos(): void
+function purge_expired_gallery_photos(): bool
 {
-    static $done = false;
-    if ($done) {
-        return;
+    static $result = null;
+    if ($result !== null) {
+        return $result;
     }
-    $done = true;
+    $result = true;
 
     $dir = __DIR__ . '/uploads/processed/';
     $images = array_merge(
@@ -505,25 +519,30 @@ function purge_expired_gallery_photos(): void
         glob($dir . '*.JPEG') ?: []
     );
     foreach ($images as $path) {
-        if (is_file($path) && gallery_photo_expired($path)) {
-            delete_gallery_photo(basename($path));
+        if (is_file($path) && gallery_photo_expired($path) && !delete_gallery_photo(basename($path))) {
+            $result = false;
         }
     }
     foreach (glob(__DIR__ . '/uploads/processed/.thumbs/*.jpg') ?: [] as $thumb) {
         $name = basename($thumb);
         $full = __DIR__ . '/uploads/processed/' . $name;
-        if (!is_file($full) || gallery_photo_expired($full)) {
-            @unlink($thumb);
+        // A request may still be writing this temporary thumbnail.
+        if (preg_match('/\.jpe?g\.tmp\.jpg$/i', $name) === 1 && !gallery_photo_expired($thumb)) {
+            continue;
+        }
+        if ((!is_file($full) || gallery_photo_expired($full)) && !@unlink($thumb) && is_file($thumb)) {
+            $result = false;
         }
     }
 
     if (!function_exists('db')) {
-        return;
+        return $result;
     }
     try {
         $rows = db()->query('SELECT filename FROM mcm_photos')->fetchAll();
     } catch (Throwable $e) {
-        return;
+        $result = false;
+        return $result;
     }
     foreach ($rows as $row) {
         $name = basename((string) ($row['filename'] ?? ''));
@@ -531,10 +550,12 @@ function purge_expired_gallery_photos(): void
             continue;
         }
         $path = $dir . $name;
-        if (!is_file($path) || gallery_photo_expired($path)) {
-            delete_gallery_photo($name);
+        if ((!is_file($path) || gallery_photo_expired($path)) && !delete_gallery_photo($name)) {
+            $result = false;
         }
     }
+
+    return $result;
 }
 
 function processed_photos(): array

@@ -5,40 +5,63 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/clubs.php';
 
 $user = require_login();
+header('Cache-Control: private, no-store');
+$slug = club_ref((string) $user['club']);
 
 $id = (string) ($_GET['id'] ?? '');
 $isEdit = preg_match('/^edit-(\d{1,12})$/', $id, $edit) === 1;
 $isLocal = preg_match('/^local-(\d{1,12})$/', $id, $local) === 1;
-if (!$isEdit && !$isLocal && preg_match('/^\d{1,12}$/', $id) !== 1) {
+if ($slug === '' || (!$isEdit && !$isLocal && preg_match('/^\d{1,12}$/', $id) !== 1)) {
     http_response_code(404);
     exit;
 }
 
 $dir = __DIR__ . '/uploads/players';
-if (!is_dir($dir)) {
-    mkdir($dir, 0755, true);
-}
 $file = $dir . '/' . $id . '.jpg';
-if ($isEdit) {
-    $slug = club_ref((string) $user['club']);
-    $edits = $slug !== '' ? club_player_edits($slug) : [];
-    $sourceId = (string) $edit[1];
-    if (!isset($edits[$sourceId]) || (int) $edits[$sourceId]['has_photo'] !== 1 || !is_file($file)) {
-        http_response_code(404);
-        exit;
-    }
-    player_photo_send($file);
-}
 if ($isLocal) {
-    if (!is_file($file)) {
+    $stmt = db()->prepare('SELECT 1 FROM mcm_players WHERE id = :id AND club = :club AND has_photo = 1');
+    $stmt->execute(['id' => (int) $local[1], 'club' => $slug]);
+    if ($stmt->fetchColumn() === false || !is_file($file)) {
         http_response_code(404);
         exit;
     }
+    session_write_close();
     player_photo_send($file);
 }
+
+$access = $_SESSION['mcm_api_photo_access'] ?? [];
+if (($access['club'] ?? '') !== $slug || ($access['until'] ?? 0) <= time()) {
+    club_players((string) $user['club']);
+    $access = $_SESSION['mcm_api_photo_access'] ?? [];
+}
+$sourceId = $isEdit ? (string) $edit[1] : $id;
+$players = $access['players'] ?? [];
+if (($access['club'] ?? '') !== $slug || ($access['until'] ?? 0) <= time()
+    || !array_key_exists($sourceId, $players) || (!$isEdit && !$players[$sourceId])
+    || isset(club_player_hidden($slug)[$sourceId])) {
+    http_response_code(404);
+    exit;
+}
+
+if ($isEdit) {
+    $photo = (int) (club_player_edits($slug)[$sourceId]['has_photo'] ?? 0) === 1
+        ? club_player_edit_photo_file($slug, $sourceId)
+        : null;
+    if ($photo === null) {
+        http_response_code(404);
+        exit;
+    }
+    session_write_close();
+    player_photo_send($photo);
+}
+
+session_write_close();
 if (!is_file($file) || filemtime($file) < time() - 7 * 24 * 3600) {
     $body = cineluuk_api_get('/mcm/players/' . rawurlencode($id) . '/photo');
     if (is_string($body) && str_starts_with($body, "\xFF\xD8")) {
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
         file_put_contents($file, $body);
     }
 }
@@ -53,7 +76,6 @@ function player_photo_send(string $file): void
 {
     $ready = player_face_file($file);
     header('Content-Type: image/jpeg');
-    header('Cache-Control: private, max-age=86400');
     header('Content-Length: ' . (string) filesize($ready));
     readfile($ready);
     exit;
