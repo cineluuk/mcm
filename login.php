@@ -104,7 +104,7 @@ foreach (mcm_allowed_langs() as $code) {
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <?= favicon_tags() ?>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=361">
+    <link rel="stylesheet" href="/css/app.css?v=368">
     <link rel="preload" as="image" href="/assets/mcm-logo.webp?v=8">
     <?php if ($selectedLogo !== ''): ?>
     <link rel="preload" as="image" href="<?= h($selectedLogo) ?>">

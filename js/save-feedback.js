@@ -165,7 +165,7 @@
             note.className = 'form-error';
             var button = form.querySelector('button.btn[type="submit"]');
             if (button) {
-                form.insertBefore(note, button);
+                button.parentNode.insertBefore(note, button);
             } else {
                 form.appendChild(note);
             }
@@ -262,8 +262,12 @@
             clearFormError(form);
             if (lutRemove) {
                 window.setTimeout(function () {
-                    location.assign('/profile.php#lut');
-                }, 1200);
+                    history.replaceState(null, '', '/profile.php#lut');
+                    location.reload();
+                }, 4000);
+                return;
+            }
+            if (!form.dispatchEvent(new CustomEvent('mcm-save-success', { cancelable: true }))) {
                 return;
             }
             if (stay) {

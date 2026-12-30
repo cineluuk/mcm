@@ -219,10 +219,11 @@ function render_legal_page(string $kind): void
     require_once __DIR__ . '/clubs.php';
 
     $user = current_user();
+    $back = is_array($user) ? (($_GET['from'] ?? null) === 'profile' ? '/profile.php#profile-legal' : '/') : '/login.php';
     $title = $kind === 'terms' ? t('terms_title') : t('privacy_title');
     page_start($title, false);
     echo '<div class="legal-page">';
-    echo '<a class="text-back" href="' . (is_array($user) ? '/' : '/login.php') . '" aria-label="' . h(t('back')) . '">';
+    echo '<a class="text-back" href="' . h($back) . '" aria-label="' . h(t('back')) . '">';
     echo '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5L8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
     echo '<span>' . h(t('back')) . '</span></a>';
     if (is_array($user)) {

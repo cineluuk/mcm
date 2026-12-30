@@ -70,12 +70,12 @@ echo graphic_font_face_css($club, $kind);
     <div class="score-row">
         <div>
             <label for="home"><?= h(t('home')) ?></label>
-            <input id="home" type="text" inputmode="numeric" maxlength="2" value="0">
+            <input id="home" type="text" inputmode="numeric" maxlength="2" placeholder="0">
         </div>
         <span>:</span>
         <div>
             <label for="away"><?= h(t('away')) ?></label>
-            <input id="away" type="text" inputmode="numeric" maxlength="2" value="0">
+            <input id="away" type="text" inputmode="numeric" maxlength="2" placeholder="0">
         </div>
     </div>
 
@@ -86,37 +86,37 @@ echo graphic_font_face_css($club, $kind);
     </div>
     <script>
         window.MCM_SCORE = {
-            photo: <?= json_encode(gallery_photo_url($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= script_json(gallery_photo_url($photo)) ?>,
             fixed: false,
-            style: <?= json_encode(graphic_text_style($club, $kind), JSON_UNESCAPED_UNICODE) ?>,
-            match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>,
-            badge: <?= json_encode($graphic['badge'], JSON_UNESCAPED_UNICODE) ?>,
-            file: <?= json_encode($graphic['file'], JSON_UNESCAPED_UNICODE) ?>,
-            kind: <?= json_encode($kind, JSON_UNESCAPED_UNICODE) ?>,
-            defaultMinute: <?= json_encode($kind === 'pause' ? '45' : '90', JSON_UNESCAPED_UNICODE) ?>,
-            ownSide: <?= json_encode($ownSide, JSON_UNESCAPED_UNICODE) ?>,
+            style: <?= script_json(graphic_text_style($club, $kind)) ?>,
+            match: <?= script_json((string) $match['title']) ?>,
+            badge: <?= script_json($graphic['badge']) ?>,
+            file: <?= script_json($graphic['file']) ?>,
+            kind: <?= script_json($kind) ?>,
+            defaultMinute: <?= script_json($kind === 'pause' ? '45' : '90') ?>,
+            ownSide: <?= script_json($ownSide) ?>,
             labels: {
-                goal: <?= json_encode(t('goal_n'), JSON_UNESCAPED_UNICODE) ?>,
-                scorer: <?= json_encode(t('scorer'), JSON_UNESCAPED_UNICODE) ?>,
-                minute: <?= json_encode(t('goal_part_minute'), JSON_UNESCAPED_UNICODE) ?>,
-                name: <?= json_encode(t('name'), JSON_UNESCAPED_UNICODE) ?>,
-                home: <?= json_encode(t('home'), JSON_UNESCAPED_UNICODE) ?>,
-                away: <?= json_encode(t('away'), JSON_UNESCAPED_UNICODE) ?>
+                goal: <?= script_json(t('goal_n')) ?>,
+                scorer: <?= script_json(t('scorer')) ?>,
+                minute: <?= script_json(t('goal_part_minute')) ?>,
+                name: <?= script_json(t('name')) ?>,
+                home: <?= script_json(t('home')) ?>,
+                away: <?= script_json(t('away')) ?>
             }
         };
     </script>
     <script>
-        window.MCM_PLAYERS = <?= json_encode($ownPlayers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        window.MCM_PLAYERS = <?= script_json($ownPlayers) ?>;
         window.MCM_PLAYER_SQUADS = {
-            home: <?= json_encode($homePlayers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>,
-            away: <?= json_encode($awayPlayers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>
+            home: <?= script_json($homePlayers) ?>,
+            away: <?= script_json($awayPlayers) ?>
         };
     </script>
-    <script src="/js/players.js?v=26"></script>
+    <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
-    <script src="/js/photo-gesture.js?v=6"></script>
-    <script src="/js/graphic-text.js?v=12"></script>
-    <script src="/js/score.js?v=24"></script>
+    <script src="/js/photo-gesture.js?v=7"></script>
+    <script src="/js/graphic-text.js?v=18"></script>
+    <script src="/js/score.js?v=26"></script>
 <?php endif; ?>
 </div>
 <?php

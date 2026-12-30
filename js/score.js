@@ -92,10 +92,10 @@
 
     function pickerMarkup(id) {
         var placeholder = escapeHtml(labels.name || 'Name');
-        return '<div class="club-picker player-picker" data-player-picker data-squad="" data-placeholder="' + placeholder + '">' +
+        return '<div class="club-picker player-picker" data-player-picker data-allow-manual data-squad="" data-placeholder="' + placeholder + '">' +
             '<div class="club-trigger">' +
             '<span class="player-face-slot" hidden></span>' +
-            '<input class="club-query" id="' + id + '" type="text" maxlength="40" value="" placeholder="' + placeholder + '" autocomplete="off" spellcheck="false" aria-label="' + placeholder + '" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" readonly>' +
+            '<input class="club-query" id="' + id + '" type="text" maxlength="40" value="" placeholder="' + placeholder + '" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="' + placeholder + '" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" readonly>' +
             '<span class="player-chosen-name" hidden></span>' +
             '<span class="player-number"></span>' +
             '<button class="player-clear" type="button" hidden aria-label="' + escapeHtml((window.MCM_I18N && window.MCM_I18N.clear_player) || 'Spieler entfernen') + '"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path></svg></button>' +
@@ -430,7 +430,7 @@
         var titleStyle = parts.title || {};
         var titleText = String(titleStyle.text || '').trim();
         if (titleText !== '') {
-            var titleSize = textApi.size(titleStyle, 72);
+            var titleSize = textApi.size(titleStyle, 72, 320);
             var titleX = Number(titleStyle.x);
             var titleY = Number(titleStyle.y);
             var drawTitleStyle = {};
@@ -533,10 +533,15 @@
 
     syncGoals();
 
+    var rememberPhotoPosition = window.mcmGuardGraphicBack(function () {
+        return [scale, panX, panY];
+    });
+
     img.onload = function () {
         if (typeof window.mcmFitPhotoContain === 'function') {
             window.mcmFitPhotoContain(img, canvas, zoom, function (value) { scale = value; });
         }
+        rememberPhotoPosition();
         var parts = config.style && config.style.parts ? config.style.parts : {};
         Promise.all([
             textApi.load(config.style),

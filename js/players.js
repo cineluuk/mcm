@@ -335,8 +335,17 @@
     function renderList(host, query, onPick, onEdit, picker) {
         host.replaceChildren();
         var list = pickerSquad(picker);
+        var lineup = picker && picker.closest('[data-unique-lineup]');
+        var used = new Set();
+        if (lineup) {
+            lineup.querySelectorAll('[data-player-picker][data-selected-player]').forEach(function (slot) {
+                if (slot !== picker) {
+                    used.add(slot.dataset.selectedPlayer);
+                }
+            });
+        }
         var found = list.filter(function (player) {
-            return matches(player, query);
+            return !used.has(String(player.id)) && matches(player, query);
         });
         if (found.length === 0) {
             var empty = document.createElement('p');
@@ -352,6 +361,10 @@
                 row.type = 'button';
                 row.setAttribute('role', 'option');
                 var picked = false;
+                var tracking = false;
+                var moved = false;
+                var startX = 0;
+                var startY = 0;
                 function pickPlayer(event) {
                     if (picked) {
                         return;
@@ -366,10 +379,43 @@
                     if (event.pointerType === 'mouse' && event.button !== 0) {
                         return;
                     }
-                    event.preventDefault();
+                    if (event.pointerType === 'mouse') {
+                        event.preventDefault();
+                    }
+                    tracking = true;
+                    moved = false;
+                    startX = event.clientX;
+                    startY = event.clientY;
+                });
+                row.addEventListener('pointermove', function (event) {
+                    if (!tracking) {
+                        return;
+                    }
+                    if (Math.hypot(event.clientX - startX, event.clientY - startY) > 8) {
+                        moved = true;
+                    }
+                });
+                row.addEventListener('pointerup', function (event) {
+                    if (!tracking) {
+                        return;
+                    }
+                    tracking = false;
+                    if (!moved) {
+                        pickPlayer(event);
+                    }
+                });
+                row.addEventListener('pointercancel', function () {
+                    tracking = false;
+                    moved = true;
+                });
+                row.addEventListener('click', function (event) {
+                    if (moved) {
+                        event.preventDefault();
+                        moved = false;
+                        return;
+                    }
                     pickPlayer(event);
                 });
-                row.addEventListener('click', pickPlayer);
             }
             fillRow(row, player);
             if (onEdit) {
@@ -398,6 +444,12 @@
     var playerAddPanel = document.getElementById('player-add-panel');
     var playerDbAdd = document.getElementById('player-db-add');
     var playerPanelOpen = Boolean(playerAddPanel && playerAddPanel.classList.contains('is-open'));
+    var profileBack = document.getElementById('profile-back');
+    var leaveAfterSave = false;
+    function playerDraft() {
+        return JSON.stringify([playerNameField.value, playerNumberField.value]);
+    }
+    var originalPlayerDraft = playerForm && playerForm.dataset.unsaved !== '1' ? playerDraft() : '';
     var playerPanelTimer = 0;
     var playerReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -464,6 +516,8 @@
         playerNameField.value = editing ? String(player.name || '') : '';
         playerNumberField.value = editing && player.number !== null && player.number !== undefined ? String(player.number) : '';
         playerPhotoField.value = '';
+        originalPlayerDraft = playerDraft();
+        leaveAfterSave = false;
         playerPhotoField.required = false;
         playerPhotoField.setAttribute('aria-label', editing ? (i18n.upload_new_file || 'Neue Datei hochladen') : (i18n.choose_photo || 'Foto wählen'));
         playerSave.textContent = editing ? (i18n.player_save || 'Spieler speichern') : (i18n.player_add || 'Spieler hinzufügen');
@@ -634,6 +688,33 @@
     if (playerCancel) {
         playerCancel.addEventListener('click', function () {
             closePlayerForm();
+        });
+    }
+    if (playerForm && profileBack) {
+        profileBack.addEventListener('click', function (event) {
+            if (!playerPanelOpen || (originalPlayerDraft === playerDraft() && !playerPhotoField.files.length)) {
+                return;
+            }
+            event.preventDefault();
+            window.mcmConfirmChoice(
+                i18n.confirm_save_changes,
+                i18n.discard,
+                i18n.save,
+                function () { location.assign(profileBack.href); },
+                function () {
+                    if (playerForm.reportValidity() && !playerSave.disabled) {
+                        leaveAfterSave = true;
+                        playerForm.requestSubmit(playerSave);
+                    }
+                },
+                { save: true }
+            );
+        });
+        playerForm.addEventListener('mcm-save-success', function (event) {
+            if (leaveAfterSave) {
+                event.preventDefault();
+                window.setTimeout(function () { location.assign(profileBack.href); }, 1200);
+            }
         });
     }
     if (playerDelete && playerForm) {
@@ -941,6 +1022,11 @@
         }
         picker.classList.toggle('is-filled', !!player);
         picker.dataset.name = player ? player.name : '';
+        if (player && player.id !== undefined) {
+            picker.dataset.selectedPlayer = String(player.id);
+        } else {
+            delete picker.dataset.selectedPlayer;
+        }
     }
 
     function clearPlayer(picker) {
@@ -989,6 +1075,32 @@
         }
         picker.dataset.bound = '1';
         ensureChosenName(picker);
+        function choose(player) {
+            paintTrigger(picker, player);
+            closePicker(picker);
+        }
+        function exactPlayer(name) {
+            var key = fold(name);
+            return pickerSquad(picker).find(function (player) {
+                return fold(player.name) === key;
+            });
+        }
+        function renderChoices() {
+            renderList(menu, query.value, choose, null, picker);
+            var name = query.value.trim();
+            if (!picker.hasAttribute('data-allow-manual') || !name || exactPlayer(name)) {
+                return;
+            }
+            var confirm = document.createElement('button');
+            confirm.className = 'club-option player-manual-option';
+            confirm.type = 'button';
+            confirm.setAttribute('role', 'option');
+            confirm.textContent = (i18n.player_use_name || '«{name}» übernehmen').replace('{name}', function () { return name; });
+            confirm.addEventListener('click', function () {
+                choose({ name: name });
+            });
+            menu.appendChild(confirm);
+        }
         var clear = ensureClear(picker);
         if (clear) {
             clear.addEventListener('click', function (event) {
@@ -996,6 +1108,8 @@
                 event.stopPropagation();
                 if (picker.classList.contains('is-open')) {
                     closePicker(picker);
+                } else if (openPicker && picker.closest('[data-unique-lineup]')) {
+                    closePicker(openPicker);
                 }
                 clearPlayer(picker);
             });
@@ -1012,23 +1126,35 @@
             if (!picker.classList.contains('is-open')) {
                 return;
             }
-            renderList(menu, query.value, function (player) {
-                paintTrigger(picker, player);
-                query.dispatchEvent(new Event('input', { bubbles: true }));
-                closePicker(picker);
-            }, null, picker);
+            renderChoices();
         });
         query.addEventListener('keydown', function (event) {
             if (event.key === 'Escape') {
                 closePicker(picker);
+            } else if (event.key === 'Enter' && !event.isComposing && picker.hasAttribute('data-allow-manual')
+                && picker.classList.contains('is-open') && query.value.trim()) {
+                event.preventDefault();
+                var name = query.value.trim();
+                choose(exactPlayer(name) || { name: name });
             }
+        });
+        menu.addEventListener('pointerdown', function () {
+            picker.dataset.menuPointer = '1';
+        });
+        menu.addEventListener('pointerup', function () {
+            window.setTimeout(function () {
+                delete picker.dataset.menuPointer;
+            }, 220);
+        });
+        menu.addEventListener('pointercancel', function () {
+            delete picker.dataset.menuPointer;
         });
         query.addEventListener('blur', function () {
             window.setTimeout(function () {
                 if (!picker.classList.contains('is-open')) {
                     return;
                 }
-                if (picker.contains(document.activeElement)) {
+                if (picker.dataset.menuPointer === '1' || picker.contains(document.activeElement)) {
                     return;
                 }
                 closePicker(picker);

@@ -17,6 +17,7 @@ if ($matchId > 0) {
     );
     $stmt->execute(['id' => $matchId]);
     $match = $stmt->fetch();
+    $stmt->closeCursor();
     if ($match === false) {
         header('Location: /photos.php', true, 302);
         exit;
@@ -45,16 +46,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ajax && !isset($_FILES['photo'])) 
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['photo'])) {
+    $errorStatus = 400;
     if (!csrf_ok()) {
         $error = t('photo_resend');
     } else {
         $slug = club_slug((string) $user['club']);
-        $received = receive_phone_photo($slug);
+        $targetMatch = $match === null ? active_match_id($user) : (int) $match['id'];
+        $received = store_phone_photo($slug, $targetMatch, (int) $user['id'], $_POST['upload_id'] ?? '');
         if (isset($received['filename'])) {
-            $targetMatch = $match === null ? active_match_id($user) : (int) $match['id'];
-            if ($targetMatch !== null) {
-                attach_photo_to_match($targetMatch, $received['filename'], $slug);
-            }
             if ($ajax) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode([
@@ -69,9 +68,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['photo'])) {
             exit;
         }
         $error = (string) ($received['error'] ?? t('upload_fail'));
+        if (!empty($received['incomplete'])) {
+            $errorStatus = 408;
+        }
     }
     if ($ajax) {
-        http_response_code(400);
+        http_response_code($errorStatus);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
         exit;

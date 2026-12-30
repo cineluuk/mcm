@@ -740,13 +740,22 @@ body:has(.photos-page) {
     flex: 1 1 auto;
     min-height: 0;
     max-height: none;
-    overflow: auto;
+    overflow: hidden;
     gap: 6px;
     margin-top: 0;
 }
 
 .match-sheet-fields {
-    display: contents;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+.match-sheet > .btn {
+    flex-shrink: 0;
 }
 
 .match-sheet label {
@@ -1165,17 +1174,17 @@ body:has(.photos-page) {
     }
 }
 
-.home.is-editing .match-sheet.is-fade-top {
+.home.is-editing .match-sheet-fields.is-fade-top {
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
     mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
 }
 
-.home.is-editing .match-sheet.is-fade-bottom {
+.home.is-editing .match-sheet-fields.is-fade-bottom {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent 100%);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent 100%);
 }
 
-.home.is-editing .match-sheet.is-fade-top.is-fade-bottom {
+.home.is-editing .match-sheet-fields.is-fade-top.is-fade-bottom {
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
 }
@@ -1385,6 +1394,11 @@ body:has(.photos-page) {
     gap: 8px;
 }
 
+.template-actions {
+    display: grid;
+    gap: 8px;
+}
+
 .template-upload {
     display: flex;
     flex-direction: row;
@@ -1589,6 +1603,19 @@ body:has(.photos-page) {
     height: 44px;
     padding: 4px;
     flex: none;
+}
+
+.template-bar [data-outline-color][hidden] {
+    display: none;
+}
+
+.template-outline-icon {
+    color: transparent;
+    -webkit-text-stroke: 1px var(--ink);
+}
+
+[data-outline-toggle].is-on .template-outline-icon {
+    -webkit-text-stroke-color: var(--yellow);
 }
 
 .template-marks {
@@ -3481,6 +3508,11 @@ img.club-mini[hidden] {
 .graphic-layout .graphic-preview {
     display: flex;
     justify-content: center;
+    width: fit-content;
+    max-width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    background: transparent;
 }
 
 .graphic-layout .preview {
@@ -3490,6 +3522,7 @@ img.club-mini[hidden] {
     max-height: calc(100dvh - 198px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     margin-left: auto;
     margin-right: auto;
+    background: transparent;
 }
 
 .preview-wrap {
@@ -3547,14 +3580,48 @@ img.club-mini[hidden] {
 }
 
 .lineup-options {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    align-items: start;
     gap: 8px;
-    margin-top: 12px;
 }
 
-.template-tools .lineup-options {
-    margin-top: 4px;
+.lineup-settings {
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+
+.lineup-settings[hidden] {
+    display: none;
+}
+
+.lineup-settings-heading {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.lineup-settings .lineup-layout {
+    margin: 4px 0 8px;
+}
+
+.lineup-settings .lineup-check,
+.lineup-number-options {
+    font-size: 13px;
+}
+
+.lineup-number-options summary {
+    cursor: pointer;
+}
+
+.lineup-number-options[open] > summary {
+    margin-bottom: 6px;
+}
+
+.lineup-preview-subs-control {
+    margin-top: 8px;
 }
 
 .lineup-hash {
@@ -3598,8 +3665,20 @@ img.club-mini[hidden] {
     min-width: 0;
 }
 
-.lineup-sub-layout {
-    margin-top: 8px;
+.template-lineup-control {
+    display: grid;
+    gap: 4px;
+    margin: 4px 0;
+    font-size: 13px;
+}
+
+.template-lineup-control[hidden] {
+    display: none;
+}
+
+.template-lineup-control input[type="range"],
+.template-lineup-control select {
+    width: 100%;
 }
 
 .lineup-check {
@@ -4125,6 +4204,11 @@ img.club-mini[hidden] {
 
 .player-picker.is-open .club-menu {
     max-height: 280px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
 }
 
 .player-fields .player-picker .club-query {
@@ -4344,67 +4428,28 @@ img.club-mini[hidden] {
         padding-right: 47px;
     }
 
-    .home:not(.is-editing) .gallery-head {
+    .gallery-head {
         height: 96px;
         margin-bottom: 10px;
     }
 
-    .profile-page .gallery-head,
-    .templates-page .gallery-head,
-    .graphic-page .gallery-head,
-    .legal-page .gallery-head,
-    .photos-page .gallery-head {
-        height: 112px;
-        margin-bottom: 10px;
-    }
-
-    .home:not(.is-editing) .brand-lockup .logo {
+    .gallery-head .brand-lockup .logo {
         width: 90px;
         height: 90px;
     }
 
-    .profile-page .brand-lockup .logo,
-    .templates-page .brand-lockup .logo,
-    .graphic-page .brand-lockup .logo,
-    .legal-page .brand-lockup .logo,
-    .photos-page .brand-lockup .logo {
-        width: 110px;
-        height: 110px;
-    }
-
-    .home:not(.is-editing) .brand-lockup .brand-rule {
+    .gallery-head .brand-lockup .brand-rule {
         height: 73.89px;
     }
 
-    .profile-page .brand-lockup .brand-rule,
-    .templates-page .brand-lockup .brand-rule,
-    .graphic-page .brand-lockup .brand-rule,
-    .legal-page .brand-lockup .brand-rule,
-    .photos-page .brand-lockup .brand-rule {
-        height: 90.32px;
-    }
-
-    .home .brand-lockup .club-mark,
-    .home .brand-lockup .club-mark img,
-    .profile-page .brand-lockup .club-mark,
-    .profile-page .brand-lockup .club-mark img,
-    .templates-page .brand-lockup .club-mark,
-    .templates-page .brand-lockup .club-mark img,
-    .graphic-page .brand-lockup .club-mark,
-    .graphic-page .brand-lockup .club-mark img,
-    .legal-page .brand-lockup .club-mark,
-    .legal-page .brand-lockup .club-mark img,
-    .photos-page .brand-lockup .club-mark,
-    .photos-page .brand-lockup .club-mark img {
+    .gallery-head .club-mark,
+    .gallery-head .club-mark img {
         width: 86px;
         height: 86px;
     }
 
-    .home:not(.is-editing) h1,
-    .profile-page h1,
-    .templates-page h1,
-    .graphic-page h1,
-    .legal-page h1 {
+    .gallery-head ~ h1,
+    .gallery-caption .gallery-title {
         margin-top: 6px;
         margin-bottom: 18px;
         font-size: 30.6pt;
@@ -4461,17 +4506,13 @@ img.club-mini[hidden] {
         align-items: start;
     }
 
-    .graphic-preview {
-        position: sticky;
-        top: 24px;
-    }
-
     .graphic-preview .preview {
         width: auto;
         max-width: 100%;
         max-height: calc(100dvh - 240px);
         height: auto;
         margin: 0 auto;
+        background: transparent;
     }
 
     .graphic-controls .player-fields {
@@ -4526,6 +4567,9 @@ img.club-mini[hidden] {
         margin-top: 0;
         min-width: 0;
     }
+    .template-grid .template-card-lineup {
+        grid-column: 1 / -1;
+    }
 
     .template-grid .template-style {
         display: grid;
@@ -4542,7 +4586,7 @@ img.club-mini[hidden] {
     .template-grid .template-preview {
         grid-area: preview;
         min-height: 220px;
-        justify-content: center;
+        justify-content: flex-start;
     }
 
     .template-grid .template-upload {
@@ -4563,9 +4607,8 @@ img.club-mini[hidden] {
         grid-area: tools;
     }
 
-    .template-grid .template-style > .btn {
+    .template-grid .template-actions {
         grid-area: save;
-        margin-top: 0;
     }
 
     .template-grid .template-style > .form-note {
@@ -4575,7 +4618,7 @@ img.club-mini[hidden] {
     .template-grid .template-stage {
         width: auto;
         max-width: 100%;
-        max-height: 58vh;
+        max-height: 66vh;
         height: auto;
         margin: 0 auto;
     }
@@ -4950,51 +4993,6 @@ img.club-mini[hidden] {
         overflow: hidden;
     }
 
-    .home.is-editing .match-sheet:has(.club-picker.is-open),
-    .home.is-editing .match-sheet:has(.when-picker.is-open) {
-        overflow: visible;
-    }
-
-    .home.is-editing .match-sheet-fields:has(.club-picker.is-open) {
-        overflow: visible;
-        -webkit-mask-image: none;
-        mask-image: none;
-    }
-
-    .home.is-editing .match-sheet-fields:has(.when-picker.is-open) {
-        overflow: visible;
-        -webkit-mask-image: none;
-        mask-image: none;
-    }
-
-    .home.is-editing .match-sheet-fields {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: auto;
-    }
-
-    .home.is-editing .match-sheet > .btn {
-        flex-shrink: 0;
-    }
-
-    .home.is-editing .match-sheet-fields.is-fade-top {
-        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
-        mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
-    }
-
-    .home.is-editing .match-sheet-fields.is-fade-bottom {
-        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent 100%);
-        mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent 100%);
-    }
-
-    .home.is-editing .match-sheet-fields.is-fade-top.is-fade-bottom {
-        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
-        mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
-    }
-
     .today-jump {
         bottom: 76px;
         min-height: 50.6px;
@@ -5230,7 +5228,7 @@ img.club-mini[hidden] {
     }
 
     .template-stage {
-        max-height: 52vh;
+        max-height: 62vh;
     }
 
     .template-marks {
@@ -5264,54 +5262,31 @@ img.club-mini[hidden] {
         margin-top: 17px;
     }
 
-    .home:not(.is-editing) .gallery-head {
+    .gallery-head {
         height: 80px;
         margin-bottom: 2px;
     }
 
-    .profile-page .gallery-head,
-    .templates-page .gallery-head,
-    .graphic-page .gallery-head,
-    .legal-page .gallery-head,
-    .photos-page .gallery-head {
-        height: 100px;
-    }
-
-    .home:not(.is-editing) .brand-lockup .logo {
+    .gallery-head .brand-lockup .logo {
         width: 69.61px;
         height: 69.61px;
     }
 
-    .profile-page .brand-lockup .logo,
-    .templates-page .brand-lockup .logo,
-    .graphic-page .brand-lockup .logo,
-    .legal-page .brand-lockup .logo,
-    .photos-page .brand-lockup .logo {
-        width: 93.54px;
-        height: 93.54px;
-    }
-
-    .home:not(.is-editing) .brand-lockup .brand-rule {
+    .gallery-head .brand-lockup .brand-rule {
         height: 56.73px;
     }
 
-    .profile-page .brand-lockup .brand-rule,
-    .templates-page .brand-lockup .brand-rule,
-    .graphic-page .brand-lockup .brand-rule,
-    .legal-page .brand-lockup .brand-rule,
-    .photos-page .brand-lockup .brand-rule {
-        height: 76.22px;
-    }
-
-    .home:not(.is-editing) .brand-lockup .club-mark,
-    .home:not(.is-editing) .brand-lockup .club-mark img {
+    .gallery-head .club-mark,
+    .gallery-head .club-mark img {
         width: 57.66px;
         height: 57.66px;
     }
 
-    .home:not(.is-editing) h1 {
+    .gallery-head ~ h1,
+    .gallery-caption .gallery-title {
         margin: 0 0 8px;
         font-size: 25.84pt;
+        text-align: center;
     }
 
     .calendar.is-carousel .day,
@@ -5436,7 +5411,7 @@ img.club-mini[hidden] {
         height: 55.8px;
     }
 
-    .home .shot-progress {
+    .home .calendar .shot-progress {
         top: -5px;
         width: 65.8px;
         height: 65.8px;
@@ -5708,15 +5683,17 @@ img.club-mini[hidden] {
 
 @media (max-width: 1100px) {
     .graphic-layout .graphic-preview {
-        position: sticky;
-        top: 0;
-        z-index: 4;
+        width: fit-content;
+        max-width: 100%;
+        margin-left: auto;
+        margin-right: auto;
         padding: 0 0 8px;
-        background: #070707;
+        background: transparent;
     }
 
     .graphic-layout .preview {
-        max-height: min(42dvh, calc(100dvh - 280px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+        max-height: min(54dvh, calc(100dvh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+        background: transparent;
     }
 
     .graphic-layout .graphic-controls {

@@ -45,7 +45,7 @@ echo graphic_font_face_css($club, 'lineup');
     </div>
     <div class="graphic-controls">
     <?php render_photo_adjust(); ?>
-    <div class="player-fields">
+    <div class="player-fields" data-unique-lineup>
         <section>
         <h2><?= h(t('starting_eleven')) ?></h2>
         <?php for ($i = 0; $i < 11; $i++): ?>
@@ -72,26 +72,24 @@ echo graphic_font_face_css($club, 'lineup');
     </div>
     <script>
         window.MCM_LINEUP = {
-            photo: <?= json_encode(gallery_photo_url($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= script_json(gallery_photo_url($photo)) ?>,
             fixed: false,
-            style: <?= json_encode(graphic_text_style($club, 'lineup'), JSON_UNESCAPED_UNICODE) ?>,
-            match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>,
+            style: <?= script_json(graphic_text_style($club, 'lineup')) ?>,
+            match: <?= script_json((string) $match['title']) ?>,
             samples: {
-                captain: <?= json_encode(t('sample_player_1'), JSON_UNESCAPED_UNICODE) ?>,
-                subCaptain: <?= json_encode(t('sample_sub_1'), JSON_UNESCAPED_UNICODE) ?>,
-                captainNumber: '9',
-                subCaptainNumber: '12'
+                captain: <?= script_json(t('sample_player_1')) ?>,
+                captainNumber: '9'
             }
         };
     </script>
     <script>
-        window.MCM_PLAYERS = <?= json_encode(club_players((string) $user['club']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        window.MCM_PLAYERS = <?= script_json(club_players((string) $user['club'])) ?>;
     </script>
-    <script src="/js/players.js?v=26"></script>
+    <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
-    <script src="/js/photo-gesture.js?v=6"></script>
-    <script src="/js/graphic-text.js?v=12"></script>
-    <script src="/js/lineup.js?v=28"></script>
+    <script src="/js/photo-gesture.js?v=7"></script>
+    <script src="/js/graphic-text.js?v=18"></script>
+    <script src="/js/lineup.js?v=34"></script>
 <?php endif; ?>
 </div>
 <?php

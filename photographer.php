@@ -35,7 +35,7 @@ function photographer_access(array $user): array
         t('username') => (string) $account['ftp_user'],
         t('password') => (string) $account['ftp_pass'],
         t('folder') => t('folder_value'),
-        t('file_format') => 'RAW (.ARW)',
+        t('file_format') => t('camera_ftp_formats'),
     ];
 }
 
@@ -171,7 +171,19 @@ function photographer_pdf_build(string $club, array $groups, ?string $crestFile)
         }
     }
 
-    return photographer_pdf_document(implode("\n", $commands), $images);
+    $helpY = $cardY - 28;
+    $linkY = $helpY - 20;
+    $linkLabel = t('manual_link');
+    $linkWidth = photographer_pdf_width($linkLabel, 13, true);
+    $commands[] = photographer_pdf_text_at(t('pdf_connection_help'), $textX, $helpY, 12, false, '0.18 0.18 0.18', 'left');
+    $commands[] = photographer_pdf_text_at($linkLabel, $textX, $linkY, 13, true, '0.13 0.31 0.65', 'left');
+    $commands[] = sprintf('0.13 0.31 0.65 RG 0.5 w %.2f %.2f m %.2f %.2f l S', $textX, $linkY - 2, $textX + $linkWidth, $linkY - 2);
+    $link = sprintf(
+        '<< /Type /Annot /Subtype /Link /Rect [%.2f %.2f %.2f %.2f] /Border [0 0 0] /A << /S /URI /URI (https://mcm.cineluuk.ch/MCM_Dokumentation_DE) >> >>',
+        $textX, $linkY - 4, $textX + $linkWidth, $linkY + 14
+    );
+
+    return photographer_pdf_document(implode("\n", $commands), $images, $link);
 }
 
 function photographer_pdf_title_color(): string
@@ -390,7 +402,7 @@ function photographer_pdf_width(string $text, float $size, bool $bold): float
     return $width * $size / 1000;
 }
 
-function photographer_pdf_document(string $content, array $images): string
+function photographer_pdf_document(string $content, array $images, string $link): string
 {
     $objects = [];
     $objects[] = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -424,7 +436,7 @@ function photographer_pdf_document(string $content, array $images): string
         $resources .= ' /XObject << ' . implode(' ', $xobjects) . ' >>';
     }
     $resources .= ' >>';
-    $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources ' . $resources . ' /Contents 4 0 R >>';
+    $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources ' . $resources . ' /Contents 4 0 R /Annots [' . $next . ' 0 R] >>';
     $objects[] = '<< /Length ' . strlen($content) . " >>\nstream\n" . $content . "\nendstream";
     $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
     $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
@@ -433,6 +445,7 @@ function photographer_pdf_document(string $content, array $images): string
     foreach ($imageObjects as $body) {
         $objects[] = $body;
     }
+    $objects[] = $link;
 
     $pdf = "%PDF-1.4\n";
     $offsets = [0];

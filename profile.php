@@ -69,15 +69,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!csrf_ok()) {
             $lutError = t('form_again');
         } else {
-            remove_club_lut((string) $user['club']);
+            $lutError = remove_club_lut((string) $user['club']);
             $ajax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch';
             if ($ajax) {
                 header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
+                echo json_encode(['ok' => $lutError === '', 'error' => $lutError], JSON_UNESCAPED_UNICODE);
                 exit;
             }
-            header('Location: /profile.php#lut', true, 302);
-            exit;
+            if ($lutError === '') {
+                header('Location: /profile.php#lut', true, 302);
+                exit;
+            }
         }
     } elseif ($action === 'player-delete') {
         $ajax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch';
@@ -192,7 +194,7 @@ $currentLanguage = $languages[$lang] ?? $languages['de'];
 page_start(t('club_profile'), false);
 ?>
 <div class="profile-page">
-<a class="text-back" href="/" aria-label="<?= h(t('back')) ?>">
+<a class="text-back" id="profile-back" href="/" aria-label="<?= h(t('back')) ?>">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5L8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
     <span><?= h(t('back')) ?></span>
 </a>
@@ -308,7 +310,7 @@ if ($editingPlayerId !== '') {
     </div>
     <button class="btn player-db-add" id="player-db-add" type="button"<?= ($playerError !== '' || $editingPlayerId !== '') ? ' hidden' : '' ?>><?= h(t('add_player')) ?></button>
     <div class="player-add-panel<?= ($playerError !== '' || $editingPlayerId !== '') ? ' is-open' : '' ?>" id="player-add-panel"<?= ($playerError !== '' || $editingPlayerId !== '') ? '' : ' hidden' ?>>
-        <form class="player-add<?= $editingPlayerId !== '' ? ' is-editing' : '' ?>" id="player-add" method="post" action="/profile.php" enctype="multipart/form-data">
+        <form class="player-add<?= $editingPlayerId !== '' ? ' is-editing' : '' ?>" id="player-add" method="post" action="/profile.php" enctype="multipart/form-data"<?= $playerError !== '' ? ' data-unsaved="1"' : '' ?>>
             <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
             <input type="hidden" name="action" id="player-action" value="player">
             <input type="hidden" name="player_id" id="player-id" value="<?= h($editingPlayerId) ?>">
@@ -395,7 +397,7 @@ if ($editingPlayerId !== '') {
     </form>
 <?php endif; ?>
 
-<div class="account-actions">
+<div class="account-actions" id="profile-legal">
     <?php if ($accountError !== ''): ?>
         <p class="form-error"><?= h($accountError) ?></p>
     <?php endif; ?>
@@ -406,7 +408,7 @@ if ($editingPlayerId !== '') {
         <button class="btn btn-danger" id="delete-open" type="button"><?= h(t('delete_account')) ?></button>
     </form>
     <p class="help-line"><?= h(t('help')) ?><a href="mailto:contact@cineluuk.ch">contact@cineluuk.ch</a><?= h(t('help_end')) ?></p>
-    <?php render_legal_links(); ?>
+    <?php render_legal_links(true); ?>
 </div>
 <div class="modal" id="delete-modal" hidden>
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="delete-title">
@@ -424,9 +426,9 @@ if ($editingPlayerId !== '') {
     </div>
 </div>
 <script>
-window.MCM_PLAYERS = <?= json_encode($squad, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+window.MCM_PLAYERS = <?= script_json($squad) ?>;
 </script>
-<script src="/js/players.js?v=26"></script>
+<script src="/js/players.js?v=30"></script>
 <script>
 (function () {
     var picker = document.getElementById('lang-picker');

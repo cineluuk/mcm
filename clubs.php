@@ -755,16 +755,20 @@ function cineluuk_api_data(string $path): mixed
 
 function club_schedule(string $club): array
 {
+    static $schedules = [];
     $slug = club_ref($club);
     if ($slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
         return [];
+    }
+    if (isset($schedules[$slug])) {
+        return $schedules[$slug];
     }
 
     $cache = __DIR__ . '/data/schedule-' . $slug . '.json';
     if (is_file($cache) && filemtime($cache) >= time() - 30 * 60) {
         $cached = json_decode((string) file_get_contents($cache), true);
         if (is_array($cached)) {
-            return $cached;
+            return $schedules[$slug] = $cached;
         }
     }
 
@@ -772,9 +776,9 @@ function club_schedule(string $club): array
     if (!is_array($rows)) {
         if (is_file($cache)) {
             $cached = json_decode((string) file_get_contents($cache), true);
-            return is_array($cached) ? $cached : [];
+            return $schedules[$slug] = is_array($cached) ? $cached : [];
         }
-        return [];
+        return $schedules[$slug] = [];
     }
 
     $schedule = [];
@@ -808,7 +812,7 @@ function club_schedule(string $club): array
     }
     file_put_contents($cache, json_encode($schedule, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-    return $schedule;
+    return $schedules[$slug] = $schedule;
 }
 
 function sync_club_schedule(string $club): void

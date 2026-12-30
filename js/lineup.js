@@ -20,6 +20,12 @@
         };
         captainMark.src = config.style.captainMarkUrl;
     }
+    var subCaptainMark = null;
+    if (config.style && config.style.subCaptainMarkUrl) {
+        subCaptainMark = new Image();
+        subCaptainMark.onload = draw;
+        subCaptainMark.src = config.style.subCaptainMarkUrl;
+    }
     var numberMark = null;
     if (config.style && config.style.numberMark === 'custom' && config.style.numberMarkUrl) {
         numberMark = new Image();
@@ -116,13 +122,20 @@
         var starters = filled('p', 11);
         var subs = filled('s', 9);
         var inlineLayout = !!(config.style && config.style.lineupLayout === 'inline');
-        var subInlineLayout = !!(config.style && config.style.subLineupLayout === 'inline');
+        var style = config.style || {};
+        var subInlineLayout = style.subLineupLayout === 'inline';
+        var starterSpacing = Number(style.lineupSpacing) || 100;
+        var subSpacing = Number(style.subLineupSpacing) || 100;
+        var starterOffset = Number(style.lineupNumberOffset) || 0;
+        var subOffset = Number(style.subLineupNumberOffset) || 0;
+        var starterNumbers = showNumbers();
+        var subNumbers = style.subNumberMode === 'show' || (style.subNumberMode !== 'hide' && starterNumbers);
         window.mcmDrawPhoto(ctx, img, canvas, config, coverSize);
 
         var titleStyle = partStyle('title');
         var titleText = String(titleStyle.text || '').trim();
         if (titleText !== '') {
-            var titleSize = textApi.size(titleStyle, 72);
+            var titleSize = textApi.size(titleStyle, 72, 320);
             var titleSpot = place(titleStyle, canvas.width / 2, 56);
             var drawTitleStyle = {};
             Object.keys(titleStyle).forEach(function (key) {
@@ -137,26 +150,29 @@
             }
         }
 
-        function drawGroup(rows, numberKey, nameKey, captainKey, sampleName, sampleNumber, inline, yOverride) {
+        function drawGroup(rows, numberKey, nameKey, sampleName, sampleNumber, inline, numbersOn, spacing, numberOffset, yOverride) {
             var nameStyle = partStyle(nameKey);
             var numberStyle = partStyle(numberKey);
-            var captainStyle = partStyle(captainKey);
+            var benchStyle = nameKey === 'subName';
+            var captainStyle = benchStyle ? nameStyle : partStyle('captain');
+            var mark = benchStyle && subCaptainMark ? subCaptainMark : captainMark;
             var nameSize = textApi.size(nameStyle, 48);
             var numberSize = textApi.size(numberStyle, 48);
-            var captainSize = textApi.size(captainStyle, 48);
-            var gap = Math.max(nameSize, showNumbers() ? numberSize : 0, captainSize) * 1.15;
+            var captainSize = benchStyle ? nameSize * (Number(style.subCaptainScale) || 100) / 100 : textApi.size(captainStyle, 48);
+            var gap = textApi.lineupRowStep(nameSize, numberSize, captainSize, numbersOn, spacing);
             var nameSpot = place(nameStyle, 86, 384);
             var numberSpot = place(numberStyle, 86, 384);
             var captainSpot = place(captainStyle, 480, 384);
             if (typeof yOverride === 'number') {
-                nameSpot.y = yOverride;
-                numberSpot.y = yOverride;
-                captainSpot.y = yOverride;
+                var shift = yOverride - nameSpot.y;
+                nameSpot.y += shift;
+                numberSpot.y += shift;
+                captainSpot.y += shift;
             }
             var customMark = config.style && config.style.numberMark === 'custom' ? numberMark : null;
             var withHash = showHash() || (customMark && !(customMark.complete && customMark.naturalWidth > 0));
             var numberColumn = 0;
-            if (showNumbers() && textApi.numberColumnWidth) {
+            if (numbersOn && textApi.numberColumnWidth) {
                 numberColumn = textApi.numberColumnWidth(
                     ctx,
                     rows.map(function (row) { return row.number; }),
@@ -165,6 +181,9 @@
                     withHash,
                     customMark
                 );
+            }
+            if (!inline && numbersOn) {
+                numberSpot.x = textApi.lineupNumberX(numberSpot.x, nameSpot.x, numberOffset, canvas.width);
             }
             if (inline && textApi.drawLineupInline) {
                 return textApi.drawLineupInline(ctx, {
@@ -175,18 +194,19 @@
                     nameSize: nameSize,
                     numberSize: numberSize,
                     captainSize: captainSize,
-                    showNumbers: showNumbers(),
+                    showNumbers: numbersOn,
+                    spacing: spacing,
                     withHash: withHash,
                     numberMark: customMark,
-                    captainMark: captainMark,
-                    x: showNumbers() ? Math.min(numberSpot.x, nameSpot.x) : nameSpot.x,
+                    captainMark: mark,
+                    x: numbersOn ? Math.min(numberSpot.x, nameSpot.x) : nameSpot.x,
                     y: nameSpot.y,
-                    maxX: canvas.width - 24
+                    maxX: benchStyle && nameStyle.align !== 'left' ? Number(style.subLineupInlineEndX) || canvas.width - 24 : canvas.width - 24
                 });
             }
             rows.forEach(function (row, index) {
                 var rowOffset = index * gap;
-                if (showNumbers() && row.number !== '') {
+                if (numbersOn && row.number !== '') {
                     if (textApi.drawNumber) {
                         textApi.drawNumber(ctx, row.number, numberSpot.x, numberSpot.y + rowOffset, numberStyle, numberSize, withHash, customMark, numberColumn);
                     } else {
@@ -194,18 +214,20 @@
                         textApi.drawLines(ctx, [number], numberSpot.x, numberSpot.y + rowOffset, numberStyle, numberSize);
                     }
                 }
-                textApi.drawLines(ctx, [row.name], nameSpot.x, nameSpot.y + rowOffset, nameStyle, nameSize);
-                if (row.captain && textApi.drawCaptain) {
+                var drawnName = textApi.drawLineupName(ctx, row.name, nameSpot.x, nameSpot.y + rowOffset, nameStyle, nameSize);
+                if (row.captain && benchStyle) {
+                    textApi.drawLineupAttachedCaptain(ctx, drawnName, nameSpot.y + rowOffset, nameStyle, captainSize, mark);
+                } else if (row.captain && textApi.drawCaptain) {
                     var captainX = captainSpot.x;
                     if (typeof textApi.captainDrawX === 'function') {
                         captainX = textApi.captainDrawX(ctx, {
                             name: row.name,
                             nameStyle: nameStyle,
                             nameSize: nameSize,
-                            nameX: nameSpot.x,
+                            nameX: drawnName.x,
                             captainX: captainSpot.x,
                             sampleName: sampleName,
-                            showNumbers: showNumbers(),
+                            showNumbers: numbersOn,
                             number: row.number,
                             numberStyle: numberStyle,
                             numberSize: numberSize,
@@ -221,39 +243,34 @@
                             row.name,
                             nameStyle,
                             nameSize,
-                            nameSpot.x,
+                            drawnName.x,
                             captainSpot.x,
                             sampleName
                         );
                     }
-                    var markSize = Math.max(20, captainSize * 1.04);
+                    var markSize = Math.max(16, captainSize * 1.04);
                     captainX = Math.max(0, Math.min(canvas.width - markSize, captainX));
-                    textApi.drawCaptain(ctx, captainX, captainSpot.y + rowOffset, captainStyle, captainSize, captainMark);
+                    textApi.drawCaptain(ctx, captainX, captainSpot.y + rowOffset, captainStyle, captainSize, mark);
                 }
             });
             return {
                 y: nameSpot.y,
-                height: Math.max(nameSize, Math.max(0, rows.length - 1) * gap + nameSize)
+                height: Math.max(nameSize, numbersOn ? numberSize : 0, captainSize) + Math.max(0, rows.length - 1) * gap
             };
         }
 
         var samples = config.samples || {};
-        if (differentSubs()) {
-            drawGroup(starters, 'number', 'name', 'captain', samples.captain || '', samples.captainNumber || '9', inlineLayout);
-            drawGroup(subs, 'subNumber', 'subName', 'subCaptain', samples.subCaptain || samples.captain || '', samples.subCaptainNumber || '12', subInlineLayout);
-        } else if (subs.length && subInlineLayout) {
-            var starterDrawn = drawGroup(starters, 'number', 'name', 'captain', samples.captain || '', samples.captainNumber || '9', inlineLayout);
-            var nameStyle = partStyle('name');
-            var numberStyle = partStyle('number');
-            var captainStyle = partStyle('captain');
-            var nameSize = textApi.size(nameStyle, 48);
-            var numberSize = textApi.size(numberStyle, 48);
-            var captainSize = textApi.size(captainStyle, 48);
-            var gap = Math.max(nameSize, showNumbers() ? numberSize : 0, captainSize) * 1.15;
-            var starterBottom = starterDrawn ? starterDrawn.y + starterDrawn.height : place(nameStyle, 86, 384).y;
-            drawGroup(subs, 'number', 'name', 'captain', samples.captain || '', samples.captainNumber || '9', true, starterBottom + gap);
+        if (differentSubs() || (subs.length && (subInlineLayout || inlineLayout !== subInlineLayout
+            || starterNumbers !== subNumbers || starterSpacing !== subSpacing || starterOffset !== subOffset))) {
+            var starter = drawGroup(starters, 'number', 'name', samples.captain || '', samples.captainNumber || '9', inlineLayout, starterNumbers, starterSpacing, starterOffset);
+            if (differentSubs()) {
+                drawGroup(subs, 'subNumber', 'subName', '', '', subInlineLayout, subNumbers, subSpacing, subOffset);
+            } else {
+                var start = starter.y + (starters.length ? starter.height + textApi.size(partStyle('name'), 48) * (subInlineLayout ? 1.15 : 0.15) : 0);
+                drawGroup(subs, 'number', 'name', samples.captain || '', samples.captainNumber || '9', subInlineLayout, subNumbers, subSpacing, subOffset, start);
+            }
         } else {
-            drawGroup(starters.concat(subs), 'number', 'name', 'captain', samples.captain || '', samples.captainNumber || '9', inlineLayout);
+            drawGroup(starters.concat(subs), 'number', 'name', samples.captain || '', samples.captainNumber || '9', inlineLayout, starterNumbers, starterSpacing, starterOffset);
         }
     }
 
@@ -274,7 +291,6 @@
         draw();
     }
 
-    var photoStart = null;
     var zoom = document.getElementById('zoom');
     if (!config.fixed && zoom) {
         window.mcmPhotoGesture(canvas, {
@@ -323,63 +339,15 @@
         saveGraphic(canvas, 'aufstellung.jpg');
     });
 
-    function photoState() {
-        var brightness = document.getElementById('brightness');
-        var saturation = document.getElementById('saturation');
-        return {
-            zoom: zoom ? String(zoom.value) : '',
-            brightness: brightness ? String(brightness.value) : '100',
-            saturation: saturation ? String(saturation.value) : '100',
-            panX: panX,
-            panY: panY,
-            scale: scale
-        };
-    }
-
-    function photoChanged() {
-        if (!photoStart) {
-            return false;
-        }
-        var now = photoState();
-        return now.zoom !== photoStart.zoom
-            || now.brightness !== photoStart.brightness
-            || now.saturation !== photoStart.saturation
-            || Math.abs(now.panX - photoStart.panX) > 0.5
-            || Math.abs(now.panY - photoStart.panY) > 0.5
-            || Math.abs(now.scale - photoStart.scale) > 0.001;
-    }
-
-    function playersSelected() {
-        return filled('p', 11).length > 0 || filled('s', 9).length > 0 || captainId !== '';
-    }
-
-    var back = document.querySelector('.graphic-page .text-back');
-    if (back) {
-        back.addEventListener('click', function (event) {
-            if (!playersSelected() && !photoChanged()) {
-                return;
-            }
-            event.preventDefault();
-            var href = back.getAttribute('href') || '/';
-            var i18n = window.MCM_I18N || {};
-            var message = i18n.confirm_discard_lineup || 'Willst du deine Änderungen löschen?';
-            if (typeof window.mcmConfirmDelete === 'function') {
-                window.mcmConfirmDelete(message, function () {
-                    window.location.href = href;
-                });
-                return;
-            }
-            if (window.confirm(message)) {
-                window.location.href = href;
-            }
-        });
-    }
+    var rememberPhotoPosition = window.mcmGuardGraphicBack(function () {
+        return [scale, panX, panY];
+    });
 
     img.onload = function () {
         if (typeof window.mcmFitPhotoContain === 'function') {
             window.mcmFitPhotoContain(img, canvas, zoom, function (value) { scale = value; });
         }
-        photoStart = photoState();
+        rememberPhotoPosition();
         var parts = config.style && config.style.parts ? config.style.parts : {};
         Promise.all([
             textApi.load(config.style),
@@ -388,8 +356,7 @@
             textApi.load(parts.name),
             textApi.load(parts.captain),
             textApi.load(parts.subNumber),
-            textApi.load(parts.subName),
-            textApi.load(parts.subCaptain)
+            textApi.load(parts.subName)
         ]).then(draw);
     };
     img.src = config.photo;

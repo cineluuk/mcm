@@ -65,12 +65,12 @@ echo graphic_font_face_css($club, 'goal');
     <div class="score-row">
         <div>
             <label for="home"><?= h(t('home')) ?></label>
-            <input id="home" type="text" inputmode="numeric" maxlength="2" value="0">
+            <input id="home" type="text" inputmode="numeric" maxlength="2" placeholder="0">
         </div>
         <span>:</span>
         <div>
             <label for="away"><?= h(t('away')) ?></label>
-            <input id="away" type="text" inputmode="numeric" maxlength="2" value="0">
+            <input id="away" type="text" inputmode="numeric" maxlength="2" placeholder="0">
         </div>
     </div>
 
@@ -79,20 +79,20 @@ echo graphic_font_face_css($club, 'goal');
     </div>
     <script>
         window.MCM_GOAL = {
-            photo: <?= json_encode(gallery_photo_url($photo), JSON_UNESCAPED_SLASHES) ?>,
+            photo: <?= script_json(gallery_photo_url($photo)) ?>,
             fixed: false,
-            style: <?= json_encode(graphic_text_style($club, 'goal'), JSON_UNESCAPED_UNICODE) ?>,
-            match: <?= json_encode((string) $match['title'], JSON_UNESCAPED_UNICODE) ?>
+            style: <?= script_json(graphic_text_style($club, 'goal')) ?>,
+            match: <?= script_json((string) $match['title']) ?>
         };
     </script>
     <script>
-        window.MCM_PLAYERS = <?= json_encode(club_players((string) $user['club']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        window.MCM_PLAYERS = <?= script_json(club_players((string) $user['club'])) ?>;
     </script>
-    <script src="/js/players.js?v=26"></script>
+    <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
-    <script src="/js/photo-gesture.js?v=6"></script>
-    <script src="/js/graphic-text.js?v=12"></script>
-    <script src="/js/goal.js?v=17"></script>
+    <script src="/js/photo-gesture.js?v=7"></script>
+    <script src="/js/graphic-text.js?v=18"></script>
+    <script src="/js/goal.js?v=19"></script>
 <?php endif; ?>
 </div>
 <?php

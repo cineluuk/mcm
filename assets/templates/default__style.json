@@ -1,0 +1,275 @@
+{
+    "lineup": {
+        "font": "Anton",
+        "size": 75,
+        "x": 162,
+        "y": 367,
+        "unit": "px",
+        "ratio": "9:16",
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "align": "left",
+        "uppercase": true,
+        "showNumber": true,
+        "numberMark": "none",
+        "showHash": false,
+        "differentSubs": true,
+        "lineupLayout": "stack",
+        "subLineupLayout": "inline",
+        "lineupSpacing": 110,
+        "subLineupSpacing": 100,
+        "lineupNumberOffset": 0,
+        "subLineupNumberOffset": 0,
+        "subLineupInlineEndX": 1056,
+        "subNumberMode": "hide",
+        "parts": {
+            "title": {
+                "font": "Anton",
+                "size": 146,
+                "x": 527,
+                "y": 64,
+                "bold": false,
+                "italic": true,
+                "underline": false,
+                "align": "center",
+                "uppercase": true
+            },
+            "number": {
+                "font": "Roboto Condensed",
+                "size": 54,
+                "x": 102,
+                "y": 399,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "name": {
+                "font": "Anton",
+                "size": 75,
+                "x": 162,
+                "y": 367,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "captain": {
+                "font": "Bebas Neue",
+                "size": 71,
+                "x": 549,
+                "y": 390,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "subNumber": {
+                "font": "Bebas Neue",
+                "size": 64,
+                "x": 36,
+                "y": 1012,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "subName": {
+                "font": "Bebas Neue",
+                "size": 56,
+                "x": 156,
+                "y": 1529,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            }
+        }
+    },
+    "goal": {
+        "font": "Anton",
+        "size": 199,
+        "x": 65,
+        "y": 1114,
+        "unit": "px",
+        "ratio": "9:16",
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "align": "left",
+        "uppercase": false,
+        "parts": {
+            "title": {
+                "font": "Anton",
+                "size": 200,
+                "x": 549,
+                "y": 77,
+                "bold": false,
+                "italic": true,
+                "underline": false,
+                "align": "center",
+                "uppercase": false,
+                "text": "GOOAAAL!"
+            },
+            "score": {
+                "font": "Anton",
+                "size": 199,
+                "x": 65,
+                "y": 1114,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": false
+            },
+            "scorer": {
+                "font": "Anton",
+                "size": 108,
+                "x": 69,
+                "y": 1347,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "minute": {
+                "font": "Bebas Neue",
+                "size": 78,
+                "x": 66,
+                "y": 1494,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": false
+            }
+        }
+    },
+    "pause": {
+        "font": "Anton",
+        "size": 200,
+        "x": 385,
+        "y": 363,
+        "unit": "px",
+        "ratio": "1:1",
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "align": "left",
+        "uppercase": false,
+        "parts": {
+            "title": {
+                "font": "Anton",
+                "size": 157,
+                "x": 540,
+                "y": 56,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "center",
+                "uppercase": true,
+                "text": "Half Time"
+            },
+            "score": {
+                "font": "Anton",
+                "size": 200,
+                "x": 385,
+                "y": 363,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": false
+            },
+            "scorer": {
+                "font": "Bebas Neue",
+                "size": 62,
+                "x": 342,
+                "y": 703,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "minute": {
+                "font": "Bebas Neue",
+                "size": 61,
+                "x": 394,
+                "y": 452,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": false
+            }
+        }
+    },
+    "final": {
+        "font": "Anton",
+        "size": 200,
+        "x": 377,
+        "y": 395,
+        "unit": "px",
+        "ratio": "1:1",
+        "bold": false,
+        "italic": false,
+        "underline": false,
+        "align": "left",
+        "uppercase": false,
+        "parts": {
+            "title": {
+                "font": "Anton",
+                "size": 149,
+                "x": 543,
+                "y": 113,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "center",
+                "uppercase": true,
+                "text": "Final Score"
+            },
+            "score": {
+                "font": "Anton",
+                "size": 200,
+                "x": 377,
+                "y": 395,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": false
+            },
+            "scorer": {
+                "font": "Bebas Neue",
+                "size": 64,
+                "x": 455,
+                "y": 719,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": true
+            },
+            "minute": {
+                "font": "Bebas Neue",
+                "size": 67,
+                "x": 359,
+                "y": 574,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "align": "left",
+                "uppercase": false
+            }
+        }
+    }
+}

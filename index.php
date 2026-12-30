@@ -493,7 +493,7 @@ window.MCM_CSRF = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.MCM_PHOTO_SAVED = <?= json_encode((string) ((int) ($_GET['saved'] ?? 0) ?: ''), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (string) $user['club'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 </script>
-<script src="/js/home.js?v=103"></script>
+<script src="/js/home.js?v=104"></script>
 <script src="/js/when.js?v=9"></script>
 <script>
 (function () {
@@ -506,10 +506,7 @@ window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (st
     var i18n = window.MCM_I18N || {};
 
     function matchScroller() {
-        if (window.matchMedia('(min-width: 1101px)').matches) {
-            return document.getElementById('match-sheet-fields') || form;
-        }
-        return form;
+        return document.getElementById('match-sheet-fields') || form;
     }
 
     function updateMatchFade() {

@@ -22,6 +22,42 @@
         return photoLevel('brightness', 40, 160);
     }
 
+    window.mcmGuardGraphicBack = function (getPhotoPosition) {
+        var back = document.querySelector('.graphic-page .text-back');
+        var controls = document.querySelector('.graphic-controls');
+        var savedPosition = getPhotoPosition();
+        if (back && controls) {
+            function entries() {
+                var inputs = Array.from(controls.querySelectorAll('input:not(#zoom)'));
+                var values = inputs.filter(function (input) {
+                    return !input.closest('.score-goal[hidden]');
+                }).map(function (input) {
+                    var picker = input.closest('[data-player-picker]');
+                    return [input.value, picker ? picker.dataset.name || '' : ''];
+                });
+                var captain = controls.querySelector('[data-captain-btn][aria-pressed="true"]');
+                return JSON.stringify([values, captain ? captain.dataset.player : '']);
+            }
+            var initialEntries = entries();
+            back.addEventListener('click', function (event) {
+                var photoMoved = getPhotoPosition().some(function (value, index) {
+                    return Math.abs(value - savedPosition[index]) > (index === 0 ? 0.001 : 0.5);
+                });
+                if (entries() === initialEntries && !photoMoved) {
+                    return;
+                }
+                event.preventDefault();
+                var i18n = window.MCM_I18N || {};
+                window.mcmConfirmChoice(i18n.confirm_discard_graphic, i18n.cancel, i18n.discard, null, function () {
+                    window.location.href = back.href;
+                });
+            });
+        }
+        return function () {
+            savedPosition = getPhotoPosition();
+        };
+    };
+
     window.mcmFitPhotoContain = function (img, canvas, zoom, setScale) {
         if (!img || !canvas || !img.naturalWidth || !canvas.width || !canvas.height) {
             return 1;

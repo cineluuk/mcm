@@ -1,8 +1,8 @@
 #!/bin/bash
 # Läuft auf dem Infomaniak-VPS, nicht auf dem Webhosting.
-# Sony legt .ARW in uploads/clubs/<slug>/ ab.
-# Der Worker wartet auf fertige Dateien, entrauscht nach ISO,
-# legt die Club-LUT auf, schreibt JPEG und lädt es in die Galerie.
+# Die Kamera legt .ARW, .JPG oder .JPEG in uploads/clubs/<slug>/ ab.
+# RAW wird entwickelt. Kamera-JPEGs werden in einem FFmpeg-Durchlauf
+# entrauscht, bei Bedarf farblich angepasst und auf Galeriegrösse gebracht.
 #
 # Zugangsdaten liegen in /home/ubuntu/.mcm-ftp.env (nicht ins Git).
 
@@ -53,6 +53,11 @@ photo_expired() {
     [ "$(( $(date +%s) - mtime ))" -ge "$((PHOTO_TTL_MINUTES * 60))" ]
 }
 
+camera_uploads() {
+    find "$INPUT_CLUBS" -mindepth 2 -maxdepth 2 -type f \
+        \( -iname '*.arw' -o -iname '*.jpg' -o -iname '*.jpeg' \) "$@"
+}
+
 cleanup_expired_photos() {
     local now stamp
     now=$(date +%s)
@@ -62,11 +67,10 @@ cleanup_expired_photos() {
     LAST_CLEANUP=$now
 
     # find rounds down to whole minutes, so +2879 starts at 48 hours.
-    if ! find "$INPUT_CLUBS" -mindepth 2 -maxdepth 2 -type f -iname '*.arw' \
-        -mmin "+$((PHOTO_TTL_MINUTES - 1))" -delete; then
-        log "Alte RAW-Dateien konnten nicht vollständig bereinigt werden."
+    if ! camera_uploads -mmin "+$((PHOTO_TTL_MINUTES - 1))" -delete; then
+        log "Alte Kamera-Uploads konnten nicht vollständig bereinigt werden."
     fi
-    if ! find "$OUTPUT" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' \) \
+    if ! find "$OUTPUT" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -name '.camera-jpeg-*.part' \) \
         -mmin "+$((PHOTO_TTL_MINUTES - 1))" -delete; then
         log "Alte JPEG-Dateien konnten nicht vollständig bereinigt werden."
     fi
@@ -119,10 +123,14 @@ sync_luts() {
 
 file_ready() {
     local file="$1"
-    local size age now mtime
+    local size age now mtime min_size=0
     [ -f "$file" ] || return 1
+    case "$file" in
+        *.[aA][rR][wW]) min_size=100000 ;;
+        *.[jJ][pP][gG]|*.[jJ][pP][eE][gG]) min_size=8000 ;;
+    esac
     size=$(stat -c%s "$file" 2>/dev/null || echo 0)
-    [ "$size" -gt 100000 ] || return 1
+    [ "$size" -gt "$min_size" ] || return 1
     now=$(date +%s)
     mtime=$(stat -c%Y "$file" 2>/dev/null || echo 0)
     age=$((now - mtime))
@@ -195,6 +203,39 @@ apply_lut() {
         rm -f "$graded"
         log "LUT fehlgeschlagen: $slug"
     fi
+}
+
+render_camera_jpeg() {
+    local source="$1" target="$2" filters="$3"
+    ffmpeg -y -loglevel error -xerror \
+        -f image2 -pattern_type none -c:v mjpeg -i "$source" \
+        -vf "$filters" -frames:v 1 -c:v mjpeg -q:v 2 -map_metadata -1 \
+        -f image2 -update 1 "$target" && [ -s "$target" ]
+}
+
+process_camera_jpeg() {
+    local source="$1" out="$2" iso="$3" slug="$4"
+    local tmp="$OUTPUT/.camera-jpeg-${out##*/}.part"
+    local cube="$LUTS/$slug.cube"
+    local denoise resize
+    denoise=$(denoise_filter "$iso")
+    resize="scale='min(2560,iw)':'min(2560,ih)':force_original_aspect_ratio=decrease"
+
+    if [ -f "$cube" ]; then
+        if render_camera_jpeg "$source" "$tmp" "$denoise,lut3d=$cube,$resize"; then
+            mv -f -- "$tmp" "$out" || return 1
+            log "LUT angewendet: $slug"
+            return 0
+        fi
+        log "JPEG mit LUT fehlgeschlagen: $slug. Neuer Versuch ohne LUT."
+    fi
+    if render_camera_jpeg "$source" "$tmp" "$denoise,$resize"; then
+        mv -f -- "$tmp" "$out"
+        return $?
+    fi
+
+    rm -f -- "$tmp"
+    return 1
 }
 
 resize_gallery_jpeg() {
@@ -364,39 +405,9 @@ retry_pending_uploads() {
     shopt -u nullglob
 }
 
-next_ready_file() {
-    local candidate
-    while IFS= read -r candidate; do
-        [ -n "$candidate" ] || continue
-        if file_ready "$candidate"; then
-            echo "$candidate"
-            return 0
-        fi
-    done < <(find "$INPUT_CLUBS" -mindepth 2 -maxdepth 2 \( -iname "*.ARW" -o -iname "*.arw" \) -type f -printf '%T@ %p\n' 2>/dev/null | sort -n | awk '{ $1=""; sub(/^ /, ""); print }')
-    return 1
-}
-
-process_one() {
-    local file="$1"
-    local slug filename name out iso start
-    slug=$(basename "$(dirname "$file")")
-    filename=$(basename "$file")
-    name="${filename%.*}"
-    out="$OUTPUT/${slug}__${name}.jpg"
-    start=$(date +%s)
-
-    if [ -f "$out" ] && photo_expired "$out"; then
-        rm -f -- "$out" "$(stamp_path "$out")" || return 1
-    fi
-    if [ -f "$out" ]; then
-        resize_gallery_jpeg "$out" || true
-        finish_if_uploaded "$file" "$out" "$slug/$filename"
-        return $?
-    fi
-
-    iso=$(read_iso "$file")
-    log "Starte Verarbeitung: $slug/$filename ISO ${iso}"
-
+develop_raw_photo() {
+    local file="$1" out="$2" iso="$3" slug="$4"
+    local filename="${file##*/}"
     if ! darktable-cli "$file" "$out" --core --conf plugins/imageio/format/jpeg/quality=92; then
         log "Fehler: darktable für $filename"
         rm -f "$out"
@@ -413,6 +424,44 @@ process_one() {
         exiftool -overwrite_original -TagsFromFile "$file" -all:all "$out" >/dev/null || true
     fi
     resize_gallery_jpeg "$out" || true
+}
+
+process_one() {
+    local file="$1"
+    local slug filename name out iso start format
+    slug=$(basename "$(dirname "$file")")
+    filename="${file##*/}"
+    name="${filename%.*}"
+    case "$filename" in
+        *.[aA][rR][wW]) format=RAW ;;
+        *.[jJ][pP][gG]|*.[jJ][pP][eE][gG])
+            format=JPEG
+            name="CAMJPEG_${name//[^a-zA-Z0-9._-]/_}"
+            ;;
+        *) return 1 ;;
+    esac
+    out="$OUTPUT/${slug}__${name}.jpg"
+    start=$(date +%s)
+
+    if [ -f "$out" ] && photo_expired "$out"; then
+        rm -f -- "$out" "$(stamp_path "$out")" || return 1
+    fi
+    if [ -f "$out" ]; then
+        resize_gallery_jpeg "$out" || true
+        finish_if_uploaded "$file" "$out" "$slug/$filename"
+        return $?
+    fi
+
+    iso=$(read_iso "$file")
+    log "Starte $format-Verarbeitung: $slug/$filename ISO $iso"
+    if [ "$format" = JPEG ]; then
+        if ! process_camera_jpeg "$file" "$out" "$iso" "$slug"; then
+            log "Fehler: Kamera-JPEG konnte nicht verarbeitet werden: $filename"
+            return 1
+        fi
+    else
+        develop_raw_photo "$file" "$out" "$iso" "$slug" || return 1
+    fi
 
     if ! upload_gallery "$out"; then
         log "Upload fehlgeschlagen: $name.jpg"
@@ -425,18 +474,15 @@ process_one() {
 }
 
 process_queue() {
-    local file processed=0
-    while true; do
+    local entry file failed=0
+    while IFS= read -r -d '' entry; do
         cleanup_expired_photos
-        file=$(next_ready_file) || break
-        if process_one "$file"; then
-            processed=$((processed + 1))
-        else
-            sleep 2
-            break
+        file="${entry#* }"
+        if file_ready "$file" && ! process_one "$file"; then
+            failed=1
         fi
-    done
-    return 0
+    done < <(camera_uploads -printf '%T@ %p\0' | sort -z -n)
+    return "$failed"
 }
 
 log "Worker gestartet."
@@ -444,15 +490,12 @@ sync_luts || true
 
 while true; do
     cleanup_expired_photos
-    if next_ready_file >/dev/null; then
+    if [ "$ONCE" -eq 1 ]; then
         process_queue
-        continue
+        exit
     fi
+    process_queue || sleep 2
     retry_pending_uploads || true
     sync_luts || true
-    if [ "$ONCE" -eq 1 ]; then
-        log "Keine fertige RAW-Datei gefunden."
-        exit 0
-    fi
     sleep 1
 done

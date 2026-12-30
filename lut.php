@@ -85,17 +85,18 @@ function save_club_lut(string $club, array $file): string
     return '';
 }
 
-function remove_club_lut(string $club): void
+function remove_club_lut(string $club): string
 {
     $slug = club_lut_slug($club);
     if ($slug === '') {
-        return;
+        return t('club_missing');
     }
     foreach ([club_lut_cube_path($slug), club_lut_hald_path($slug), __DIR__ . '/data/luts/' . $slug . '.txt'] as $path) {
-        if (is_file($path)) {
-            unlink($path);
+        if (is_file($path) && !@unlink($path) && is_file($path)) {
+            return t('lut_save_fail');
         }
     }
+    return '';
 }
 
 function apply_club_lut(string $jpg, string $club): void

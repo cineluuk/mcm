@@ -531,21 +531,6 @@
         }
     }
 
-    function finishShot(shot, caption, text, failed) {
-        if (failed) {
-            markFailed(shot);
-            return;
-        }
-        shot.classList.remove('is-uploading');
-        if (caption) {
-            caption.textContent = i18n.photo || 'Foto';
-        }
-        var input = shot.querySelector('input');
-        if (input) {
-            input.value = '';
-        }
-    }
-
     calendar.addEventListener('click', function (event) {
         if (typeof suppressClick !== 'undefined' && suppressClick) {
             return;
@@ -618,17 +603,10 @@
         });
     }
 
-    calendar.addEventListener('change', function (event) {
-        var input = event.target;
-        if (!input.matches || !input.matches('input[data-match]')) {
-            return;
-        }
-        var file = input.files && input.files[0];
-        var shot = input.closest('.shot');
-        if (!file || !shot || shot.classList.contains('is-uploading')) {
-            return;
-        }
-        var id = input.getAttribute('data-match');
+    var pendingUploads = new Map();
+    var retryDelays = [1500, 3000, 6000, 12000, 24000];
+
+    function showPhotoUploading(shot) {
         var caption = shotCaption(shot);
         shot.classList.remove('is-saved', 'is-saved-still', 'is-failed');
         shot.classList.add('is-uploading');
@@ -640,50 +618,119 @@
             caption.textContent = i18n.loading || 'Lädt';
         }
         setShotProgress(shot, 0.04);
+    }
+
+    function sendPhotoUpload(job) {
+        if (pendingUploads.get(job.matchId) !== job || !job.photo || job.xhr) {
+            return;
+        }
+        window.clearTimeout(job.timer);
+        if (navigator.onLine === false) {
+            markFailed(job.shot);
+            return;
+        }
+        showPhotoUploading(job.shot);
+        var data = new FormData();
+        data.append('csrf', window.MCM_CSRF || '');
+        data.append('match', job.matchId);
+        data.append('upload_id', job.uploadId);
+        data.append('photo', job.photo, 'photo.jpg');
+        var xhr = new XMLHttpRequest();
+        job.xhr = xhr;
+        xhr.open('POST', '/photos.php?match=' + encodeURIComponent(job.matchId));
+        xhr.withCredentials = true;
+        xhr.timeout = 120000;
+        xhr.setRequestHeader('X-Requested-With', 'fetch');
+
+        function failed(retry) {
+            job.xhr = null;
+            markFailed(job.shot);
+            if (!retry) {
+                pendingUploads.delete(job.matchId);
+            } else if (navigator.onLine !== false && job.retries < retryDelays.length) {
+                job.timer = window.setTimeout(function () {
+                    sendPhotoUpload(job);
+                }, retryDelays[job.retries]);
+                job.retries += 1;
+            }
+        }
+
+        xhr.upload.addEventListener('progress', function (progressEvent) {
+            if (progressEvent.lengthComputable && progressEvent.total > 0) {
+                setShotProgress(job.shot, Math.min(0.92, progressEvent.loaded / progressEvent.total));
+            }
+        });
+        xhr.addEventListener('load', function () {
+            var body = {};
+            try {
+                body = JSON.parse(xhr.responseText || '{}') || {};
+            } catch (err) {
+                body = {};
+            }
+            if (xhr.status < 200 || xhr.status >= 300 || !body.ok) {
+                failed(xhr.status === 408 || xhr.status === 429 || xhr.status >= 500);
+                return;
+            }
+            pendingUploads.delete(job.matchId);
+            setShotProgress(job.shot, 1);
+            rememberSaved(job.matchId);
+            window.setTimeout(function () {
+                markSaved(job.shot, true);
+            }, 180);
+        });
+        ['error', 'abort', 'timeout'].forEach(function (event) {
+            xhr.addEventListener(event, function () { failed(true); });
+        });
+        xhr.send(data);
+    }
+
+    window.addEventListener('online', function () {
+        pendingUploads.forEach(function (job) {
+            job.retries = 0;
+            sendPhotoUpload(job);
+        });
+    });
+    window.addEventListener('offline', function () {
+        pendingUploads.forEach(function (job) {
+            window.clearTimeout(job.timer);
+            if (job.xhr) {
+                job.xhr.abort();
+            }
+        });
+    });
+
+    calendar.addEventListener('change', function (event) {
+        var input = event.target;
+        if (!input.matches || !input.matches('input[data-match]')) {
+            return;
+        }
+        var file = input.files && input.files[0];
+        var shot = input.closest('.shot');
+        if (!file || !shot || shot.classList.contains('is-uploading')) {
+            return;
+        }
+        var id = input.getAttribute('data-match');
+        var previous = pendingUploads.get(id);
+        if (previous) {
+            window.clearTimeout(previous.timer);
+        }
+        var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        var job = {
+            matchId: id,
+            uploadId: Array.from(bytes, function (byte) { return byte.toString(16).padStart(2, '0'); }).join(''),
+            shot: shot,
+            retries: 0,
+            timer: 0,
+            photo: null,
+            xhr: null
+        };
+        pendingUploads.set(id, job);
+        showPhotoUploading(shot);
         preparePhoto(file).then(function (ready) {
-            var data = new FormData();
-            data.append('csrf', window.MCM_CSRF || '');
-            data.append('match', id);
-            data.append('photo', ready, 'photo.jpg');
-            var xhr = new XMLHttpRequest();
-            xhr.open('POST', '/photos.php?match=' + encodeURIComponent(id));
-            xhr.withCredentials = true;
-            xhr.timeout = 120000;
-            xhr.setRequestHeader('X-Requested-With', 'fetch');
-            xhr.upload.addEventListener('progress', function (progressEvent) {
-                if (!progressEvent.lengthComputable || progressEvent.total <= 0) {
-                    return;
-                }
-                setShotProgress(shot, Math.min(0.92, progressEvent.loaded / progressEvent.total));
-            });
-            xhr.addEventListener('load', function () {
-                var body = {};
-                try {
-                    body = JSON.parse(xhr.responseText || '{}');
-                } catch (err) {
-                    body = {};
-                }
-                if (xhr.status < 200 || xhr.status >= 300 || !body.ok) {
-                    markFailed(shot);
-                    return;
-                }
-                setShotProgress(shot, 1);
-                rememberSaved(id);
-                window.setTimeout(function () {
-                    markSaved(shot, true);
-                }, 180);
-            });
-            xhr.addEventListener('error', function () {
-                markFailed(shot);
-            });
-            xhr.addEventListener('abort', function () {
-                markFailed(shot);
-            });
-            xhr.addEventListener('timeout', function () {
-                markFailed(shot);
-            });
-            xhr.send(data);
+            job.photo = ready;
+            sendPhotoUpload(job);
         }).catch(function () {
+            pendingUploads.delete(id);
             markFailed(shot);
         });
     });

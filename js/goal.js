@@ -185,7 +185,7 @@
         var titleStyle = parts.title || {};
         var titleText = String(titleStyle.text || '').trim();
         if (titleText !== '') {
-            var titleSize = textApi.size(titleStyle, 72);
+            var titleSize = textApi.size(titleStyle, 72, 320);
             var titleX = Number(titleStyle.x);
             var titleY = Number(titleStyle.y);
             var drawTitleStyle = {};
@@ -274,10 +274,15 @@
         saveGraphic(canvas, 'tor.jpg');
     });
 
+    var rememberPhotoPosition = window.mcmGuardGraphicBack(function () {
+        return [scale, panX, panY];
+    });
+
     img.onload = function () {
         if (typeof window.mcmFitPhotoContain === 'function') {
             window.mcmFitPhotoContain(img, canvas, zoom, function (value) { scale = value; });
         }
+        rememberPhotoPosition();
         var parts = config.style && config.style.parts ? config.style.parts : {};
         Promise.all([
             textApi.load(config.style),

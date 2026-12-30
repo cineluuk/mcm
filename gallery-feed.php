@@ -6,7 +6,6 @@ require_once __DIR__ . '/ui.php';
 
 $user = require_login();
 $matchId = (int) ($_GET['match'] ?? $_GET['id'] ?? 0);
-$images = [];
 
 if ($matchId > 0) {
     $stmt = db()->prepare(
@@ -17,6 +16,7 @@ if ($matchId > 0) {
     );
     $stmt->execute(['id' => $matchId]);
     $match = $stmt->fetch();
+    $stmt->closeCursor();
     if ($match === false) {
         http_response_code(404);
         header('Content-Type: application/json; charset=utf-8');
@@ -25,14 +25,11 @@ if ($matchId > 0) {
         exit;
     }
     require_match_access($user, $match);
-    $images = photos_for_match((int) $match['id'], (string) $match['kickoff_at'], $user);
-} else {
-    $images = visible_photos($user);
 }
-$images = array_slice($images, 0, gallery_visible_limit());
+session_write_close();
 
 $photos = [];
-foreach ($images as $img) {
+foreach (club_photos($user, gallery_feed_photo_paths()) as $img) {
     $filename = basename($img);
     $photos[] = [
         'name' => $filename,
@@ -42,6 +39,17 @@ foreach ($images as $img) {
     ];
 }
 
-header('Content-Type: application/json; charset=utf-8');
+$json = json_encode(['ok' => true, 'photos' => $photos], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 header('Cache-Control: no-store');
-echo json_encode(['ok' => true, 'photos' => $photos], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+if ($json === false) {
+    http_response_code(500);
+    exit;
+}
+$etag = '"' . hash('sha256', $json) . '"';
+header('ETag: ' . $etag);
+if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+    http_response_code(304);
+    exit;
+}
+header('Content-Type: application/json; charset=utf-8');
+echo $json;
