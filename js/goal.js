@@ -12,6 +12,7 @@
     var panY = 0;
     var scoreEntered = false;
     var textApi = window.mcmGraphicText;
+    var drawSponsors = textApi.loadSponsors(config.style && config.style.sponsors, draw);
 
     function text(id) {
         var el = document.getElementById(id);
@@ -230,6 +231,7 @@
             }
             textApi.drawLines(ctx, [scorerName], nameX, scorerY, scorerStyle, scorerSize);
         }
+        drawSponsors(ctx);
     }
 
     var zoom = document.getElementById('zoom');
@@ -270,7 +272,12 @@
         }
     });
 
-    document.getElementById('save').addEventListener('click', function () {
+    var saveButton = document.getElementById('save');
+    saveButton.disabled = true;
+    drawSponsors.ready.then(function () {
+        saveButton.disabled = false;
+    });
+    saveButton.addEventListener('click', function () {
         saveGraphic(canvas, 'tor.jpg');
     });
 

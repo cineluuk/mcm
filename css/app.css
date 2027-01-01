@@ -331,11 +331,27 @@ body:has(.photos-page) {
     transform: translate(16%, -50%);
 }
 
-.brand-lockup .club-mark {
+.brand-lockup .club-mark,
+.brand-lockup .brand-name {
     position: absolute;
     top: 50%;
     left: calc(50% + 16px);
     transform: translateY(-50%);
+}
+
+.brand-name {
+    margin: 0;
+    color: var(--yellow);
+    font-family: "Bebas Neue", Arial, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.03em;
+    line-height: 0.88;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.brand-lockup .brand-name {
+    font-size: 22px;
 }
 
 .logo {
@@ -1332,12 +1348,8 @@ body:has(.photos-page) {
 
 .template-stage {
     display: block;
-    width: auto;
-    max-width: 100%;
-    height: auto;
-    margin-left: auto;
-    margin-right: auto;
-    border-radius: 12px;
+    width: 100%;
+    height: 100%;
     background: #000;
     touch-action: none;
     cursor: grab;
@@ -1409,9 +1421,25 @@ body:has(.photos-page) {
 }
 
 .template-preview-frame {
+    --template-preview-height: 62vh;
     position: relative;
-    display: inline-block;
-    max-width: 100%;
+    width: min(100%, calc(var(--template-preview-height) * var(--template-width) / var(--template-height)));
+    aspect-ratio: var(--template-width) / var(--template-height);
+    overflow: hidden;
+    border-radius: 12px;
+}
+
+.template-preview-frame::after {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    content: "";
+    background:
+        linear-gradient(to right, transparent calc(50% - .5px), rgba(190, 190, 190, .55) calc(50% - .5px), rgba(190, 190, 190, .55) calc(50% + .5px), transparent calc(50% + .5px)),
+        linear-gradient(to bottom, transparent calc(50% - .5px), rgba(190, 190, 190, .55) calc(50% - .5px), rgba(190, 190, 190, .55) calc(50% + .5px), transparent calc(50% + .5px)),
+        repeating-linear-gradient(to right, transparent 0 calc(10% - 1px), rgba(155, 155, 155, .18) calc(10% - 1px) 10%),
+        repeating-linear-gradient(to bottom, transparent 0 calc(10% - 1px), rgba(155, 155, 155, .18) calc(10% - 1px) 10%);
 }
 
 .file-pick.template-test-pick {
@@ -1612,6 +1640,53 @@ body:has(.photos-page) {
 .template-outline-icon {
     color: transparent;
     -webkit-text-stroke: 1px var(--ink);
+}
+
+.template-slider:has(input[name="size"]:disabled) {
+    opacity: .4;
+}
+
+.template-slider.template-outline-width {
+    grid-template-columns: auto minmax(0, 1fr) 5ch;
+    font-size: 13px;
+}
+
+.template-outline-width[hidden] {
+    display: none;
+}
+
+.template-sponsors {
+    font-size: 13px;
+}
+
+.template-sponsors summary {
+    cursor: pointer;
+}
+
+.template-sponsor-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 8px;
+}
+
+.template-sponsor-tabs .template-icon-btn {
+    min-width: 0;
+    padding-inline: 4px;
+}
+
+.template-sponsor-tabs .has-logo {
+    border-bottom-color: var(--yellow);
+}
+
+.template-sponsor-panel {
+    padding-top: 6px;
+}
+
+.template-sponsor-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 [data-outline-toggle].is-on .template-outline-icon {
@@ -3105,15 +3180,7 @@ body.modal-open {
     position: absolute;
     top: 50%;
     left: var(--brand-gap);
-    margin: 0;
-    color: var(--yellow);
-    font-family: "Bebas Neue", Arial, sans-serif;
     font-size: 37.4px;
-    font-weight: 400;
-    letter-spacing: 0.03em;
-    line-height: 0.88;
-    text-align: left;
-    white-space: nowrap;
     transform: translateY(-50%);
     transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1);
     will-change: transform;
@@ -4558,7 +4625,7 @@ img.club-mini[hidden] {
 
     .template-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1fr);
         gap: 16px;
         margin-top: 18px;
     }
@@ -4567,10 +4634,6 @@ img.club-mini[hidden] {
         margin-top: 0;
         min-width: 0;
     }
-    .template-grid .template-card-lineup {
-        grid-column: 1 / -1;
-    }
-
     .template-grid .template-style {
         display: grid;
         grid-template-columns: minmax(150px, 0.9fr) minmax(220px, 1.1fr);
@@ -4615,12 +4678,8 @@ img.club-mini[hidden] {
         grid-area: note;
     }
 
-    .template-grid .template-stage {
-        width: auto;
-        max-width: 100%;
-        max-height: 66vh;
-        height: auto;
-        margin: 0 auto;
+    .template-grid .template-preview-frame {
+        --template-preview-height: 66vh;
     }
 
 
@@ -5227,10 +5286,6 @@ img.club-mini[hidden] {
         padding: 6px 8px;
     }
 
-    .template-stage {
-        max-height: 62vh;
-    }
-
     .template-marks {
         flex-wrap: nowrap;
         gap: 4px;
@@ -5400,6 +5455,10 @@ img.club-mini[hidden] {
     .home .match .side img {
         width: 35px;
         height: 35px;
+    }
+
+    .home .calendar .match .live {
+        top: 10px;
     }
 
     .home .match .meta {
@@ -5717,5 +5776,135 @@ img.club-mini[hidden] {
     .graphic-layout .score-goal:has(.minute-picker.is-open) {
         position: relative;
         z-index: 9;
+    }
+}
+
+@media (min-width: 600px) and (max-width: 1400px) and (min-height: 600px) and (pointer: coarse) {
+    .app:is(:has(.home), :has(.profile-page), :has(.templates-page), :has(.graphic-page), :has(.photos-page), :has(.legal-page)) {
+        --tablet-gutter: clamp(28px, 5vw, 60px);
+        width: 100%;
+        max-width: 1120px;
+        padding-left: max(var(--tablet-gutter), env(safe-area-inset-left));
+        padding-right: max(var(--tablet-gutter), env(safe-area-inset-right));
+    }
+
+    .app :is(.profile-page, .templates-page, .graphic-page, .legal-page) > .text-back {
+        left: max(var(--tablet-gutter), env(safe-area-inset-left));
+    }
+
+    .home.is-editing .match-sheet {
+        width: min(540px, 94%);
+        margin-inline: auto;
+    }
+
+    .home:not(.is-editing) .calendar.is-carousel {
+        --day-width: min(560px, 47vw);
+    }
+
+    .home .calendar.is-carousel.is-vertical .day,
+    .home .calendar:not(.is-carousel) .day {
+        width: min(600px, 94%);
+    }
+
+    .home .calendar:not(.is-carousel) .day {
+        margin-inline: auto;
+    }
+
+    .home .calendar .match-actions {
+        --tablet-orb-size: clamp(60px, 7.2vw, 76px);
+        justify-content: center;
+        gap: clamp(8px, 1.4vw, 16px);
+    }
+
+    .home .calendar .match-actions > :is(a, .shot, .is-idle) {
+        width: clamp(68px, 9vw, 82px);
+        min-width: 0;
+        flex: 0 0 auto;
+        font-size: clamp(11px, 1.3vw, 14px);
+    }
+
+    .home .calendar .match-actions .orb {
+        width: var(--tablet-orb-size);
+        height: var(--tablet-orb-size);
+    }
+
+    .home .calendar .shot-progress {
+        top: -5px;
+        width: calc(var(--tablet-orb-size) + 10px);
+        height: calc(var(--tablet-orb-size) + 10px);
+    }
+
+    .home .home-actions .add-match {
+        width: 70px;
+        height: 70px;
+    }
+
+    .home .home-actions :is(.upload-link, .profile-link) {
+        width: 55px;
+        height: 55px;
+    }
+
+    .template-card {
+        padding: 16px;
+    }
+
+    @media (min-width: 1101px) {
+        .profile-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    .gallery-pick {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (min-width: 740px) {
+        .template-grid .template-style {
+            display: grid;
+            grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+            grid-template-areas:
+                "preview upload"
+                "preview tools"
+                "preview save"
+                "preview note";
+            align-items: start;
+            gap: 10px 16px;
+        }
+
+        .template-grid .template-preview {
+            grid-area: preview;
+        }
+
+        .template-grid .template-upload {
+            grid-area: upload;
+        }
+
+        .template-grid .template-tools {
+            grid-area: tools;
+            min-width: 0;
+        }
+
+        .template-grid .template-actions {
+            grid-area: save;
+        }
+
+        .template-grid .template-style > .form-note {
+            grid-area: note;
+        }
+
+        .template-grid .template-preview-frame {
+            --template-preview-height: 66dvh;
+        }
+
+        .graphic-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+            align-items: start;
+            gap: 20px;
+        }
+
+        .gallery-pick {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
     }
 }

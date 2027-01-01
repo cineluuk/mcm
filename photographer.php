@@ -172,16 +172,36 @@ function photographer_pdf_build(string $club, array $groups, ?string $crestFile)
     }
 
     $helpY = $cardY - 28;
-    $linkY = $helpY - 20;
-    $linkLabel = t('manual_link');
-    $linkWidth = photographer_pdf_width($linkLabel, 13, true);
-    $commands[] = photographer_pdf_text_at(t('pdf_connection_help'), $textX, $helpY, 12, false, '0.18 0.18 0.18', 'left');
-    $commands[] = photographer_pdf_text_at($linkLabel, $textX, $linkY, 13, true, '0.13 0.31 0.65', 'left');
-    $commands[] = sprintf('0.13 0.31 0.65 RG 0.5 w %.2f %.2f m %.2f %.2f l S', $textX, $linkY - 2, $textX + $linkWidth, $linkY - 2);
-    $link = sprintf(
-        '<< /Type /Annot /Subtype /Link /Rect [%.2f %.2f %.2f %.2f] /Border [0 0 0] /A << /S /URI /URI (https://mcm.cineluuk.ch/MCM_Dokumentation_DE) >> >>',
-        $textX, $linkY - 4, $textX + $linkWidth, $linkY + 14
-    );
+    $helpX = $textX;
+    $helpSize = 12;
+    $space = photographer_pdf_width(' ', $helpSize, false);
+    $rightEdge = $cardX + $cardW - 22;
+    $link = '';
+    $paragraph = [sprintf('BT 0.18 0.18 0.18 rg /F2 %g Tf %.2f %.2f Td (Info: ) Tj /F1 %g Tf', $helpSize, $helpX, $helpY, $helpSize)];
+    $helpX += photographer_pdf_width('Info:', $helpSize, true) + $space;
+    foreach (explode(' ', t('pdf_connection_help')) as $word) {
+        $isLink = $word === '{manual}';
+        $text = $isLink ? t('pdf_inline_manual') : $word;
+        $width = photographer_pdf_width($text, $helpSize, false);
+        if ($helpX + $width > $rightEdge) {
+            $helpX = $textX;
+            $helpY -= 16;
+            $paragraph[] = '0 -16 Td';
+        }
+        $encoded = photographer_pdf_text($text . ' ');
+        if ($isLink) {
+            $paragraph[] = sprintf('0.13 0.31 0.65 rg (%s) Tj 0.18 0.18 0.18 rg', $encoded);
+            $commands[] = sprintf('0.13 0.31 0.65 RG 0.5 w %.2f %.2f m %.2f %.2f l S', $helpX, $helpY - 2, $helpX + $width, $helpY - 2);
+            $link = sprintf(
+                '<< /Type /Annot /Subtype /Link /Rect [%.2f %.2f %.2f %.2f] /Border [0 0 0] /A << /S /URI /URI (https://mcm.cineluuk.ch/MCM_Dokumentation_DE.pdf) >> >>',
+                $helpX, $helpY - 3, $helpX + $width, $helpY + $helpSize
+            );
+        } else {
+            $paragraph[] = sprintf('(%s) Tj', $encoded);
+        }
+        $helpX += $width + $space;
+    }
+    $commands[] = implode("\n", $paragraph) . ' ET';
 
     return photographer_pdf_document(implode("\n", $commands), $images, $link);
 }
@@ -224,23 +244,7 @@ function photographer_crest_file(string $club): ?string
 
     $team = swiss_team($club);
     $slug = is_array($team) ? (string) ($team['slug'] ?? '') : '';
-    if ($slug === '' || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $slug) !== 1) {
-        return null;
-    }
-
-    $dir = __DIR__ . '/uploads/clubicons';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
-    }
-    $file = $dir . '/' . $slug . '-mcm.png';
-    if (!is_file($file) || filemtime($file) < time() - 7 * 24 * 3600) {
-        $body = cineluuk_api_get('/mcm/clubs/' . rawurlencode($slug) . '/logo');
-        if (is_string($body) && str_starts_with($body, "\x89PNG")) {
-            file_put_contents($file, $body);
-        }
-    }
-
-    return is_file($file) ? $file : null;
+    return club_icon_source_file($slug);
 }
 
 function photographer_pdf_image(string $file): ?array

@@ -11,6 +11,7 @@
     var panX = 0;
     var panY = 0;
     var textApi = window.mcmGraphicText;
+    var drawSponsors = textApi.loadSponsors(config.style && config.style.sponsors, draw);
     var captainId = '';
     var captainMark = null;
     if (config.style && config.style.captainMarkUrl) {
@@ -272,6 +273,7 @@
         } else {
             drawGroup(starters.concat(subs), 'number', 'name', samples.captain || '', samples.captainNumber || '9', inlineLayout, starterNumbers, starterSpacing, starterOffset);
         }
+        drawSponsors(ctx);
     }
 
     function setCaptain(id) {
@@ -335,7 +337,12 @@
         });
     });
 
-    document.getElementById('save').addEventListener('click', function () {
+    var saveButton = document.getElementById('save');
+    saveButton.disabled = true;
+    drawSponsors.ready.then(function () {
+        saveButton.disabled = false;
+    });
+    saveButton.addEventListener('click', function () {
         saveGraphic(canvas, 'aufstellung.jpg');
     });
 

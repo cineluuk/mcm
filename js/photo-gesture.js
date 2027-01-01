@@ -39,19 +39,25 @@
                 return JSON.stringify([values, captain ? captain.dataset.player : '']);
             }
             var initialEntries = entries();
-            back.addEventListener('click', function (event) {
+            function hasChanges() {
                 var photoMoved = getPhotoPosition().some(function (value, index) {
                     return Math.abs(value - savedPosition[index]) > (index === 0 ? 0.001 : 0.5);
                 });
-                if (entries() === initialEntries && !photoMoved) {
-                    return;
-                }
-                event.preventDefault();
+                return entries() !== initialEntries || photoMoved;
+            }
+            function confirmLeave(href) {
                 var i18n = window.MCM_I18N || {};
                 window.mcmConfirmChoice(i18n.confirm_discard_graphic, i18n.cancel, i18n.discard, null, function () {
-                    window.location.href = back.href;
+                    window.location.href = href;
                 });
+            }
+            back.addEventListener('click', function (event) {
+                if (hasChanges()) {
+                    event.preventDefault();
+                    confirmLeave(back.href);
+                }
             });
+
         }
         return function () {
             savedPosition = getPhotoPosition();

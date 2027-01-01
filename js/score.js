@@ -11,6 +11,7 @@
     var panX = 0;
     var panY = 0;
     var textApi = window.mcmGraphicText;
+    var drawSponsors = textApi.loadSponsors(config.style && config.style.sponsors, draw);
     var goalsHost = document.getElementById('score-goals');
     var maxGoals = 20;
     var labels = config.labels || {};
@@ -425,7 +426,7 @@
             var placeY = Number(style.y);
             var x = Math.max(0, Math.min(canvas.width, placeX >= 0 ? placeX : 65));
             var y = Math.max(0, Math.min(canvas.height, placeY >= 0 ? placeY : 1306));
-            textApi.drawLines(ctx, lines, x, y, style, textApi.size(style, fallbackSize));
+            textApi.drawLines(ctx, lines, x, y, style, textApi.size(style, fallbackSize, part === 'score' ? 320 : 200));
         }
         var titleStyle = parts.title || {};
         var titleText = String(titleStyle.text || '').trim();
@@ -447,6 +448,7 @@
         }
         paint([(text('home') || '0') + ' : ' + (text('away') || '0')], 'score', 96);
         paintScorerRows(parts);
+        drawSponsors(ctx);
     }
 
     function paintScorerRows(parts) {
@@ -521,7 +523,12 @@
         goalsHost.addEventListener('input', draw);
         goalsHost.addEventListener('change', draw);
     }
-    document.getElementById('save').addEventListener('click', function () {
+    var saveButton = document.getElementById('save');
+    saveButton.disabled = true;
+    drawSponsors.ready.then(function () {
+        saveButton.disabled = false;
+    });
+    saveButton.addEventListener('click', function () {
         saveGraphic(canvas, config.file);
     });
 

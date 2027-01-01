@@ -24,10 +24,12 @@ $club = club_slug((string) $user['club']);
 $images = photos_for_match($id, (string) $match['kickoff_at'], $user);
 $photo = selected_processed_photo($images);
 $pageUrl = '/lineup.php?id=' . $id;
-$outputSize = graphic_output_size($club, 'lineup');
+$format = graphic_active_format($club, 'lineup');
+$storageSlug = graphic_format_storage_slug($club, 'lineup', $format);
+$outputSize = graphic_output_size($club, 'lineup', $format);
 
 page_start(t('lineup'), false, true);
-echo graphic_font_face_css($club, 'lineup');
+echo graphic_font_face_css($storageSlug, 'lineup');
 ?>
 <div class="graphic-page">
 <a class="text-back" href="<?= h($photo === null ? '/' : $pageUrl) ?>" aria-label="<?= h(t('back')) ?>">
@@ -74,11 +76,11 @@ echo graphic_font_face_css($club, 'lineup');
         window.MCM_LINEUP = {
             photo: <?= script_json(gallery_photo_url($photo)) ?>,
             fixed: false,
-            style: <?= script_json(graphic_text_style($club, 'lineup')) ?>,
+            style: <?= script_json(graphic_text_style($club, 'lineup', $format)) ?>,
             match: <?= script_json((string) $match['title']) ?>,
             samples: {
                 captain: <?= script_json(t('sample_player_1')) ?>,
-                captainNumber: '9'
+                captainNumber: '1'
             }
         };
     </script>
@@ -87,9 +89,9 @@ echo graphic_font_face_css($club, 'lineup');
     </script>
     <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
-    <script src="/js/photo-gesture.js?v=7"></script>
-    <script src="/js/graphic-text.js?v=18"></script>
-    <script src="/js/lineup.js?v=34"></script>
+    <script src="/js/photo-gesture.js?v=9"></script>
+    <script src="/js/graphic-text.js?v=21"></script>
+    <script src="/js/lineup.js?v=36"></script>
 <?php endif; ?>
 </div>
 <?php

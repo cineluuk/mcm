@@ -12,11 +12,11 @@
 
     function start() {
         if (window.THREE) {
-            load('/liquid-gradient.js?v=13');
+            load('/liquid-gradient.js?v=14');
             return;
         }
         load('/assets/three.min.js?v=128').then(function () {
-            return load('/liquid-gradient.js?v=13');
+            return load('/liquid-gradient.js?v=14');
         }).catch(function () {
         });
     }

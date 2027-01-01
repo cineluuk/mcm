@@ -79,7 +79,7 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     <title>{$safe}</title>
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=368">
+    <link rel="stylesheet" href="/css/app.css?v=374">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
@@ -107,7 +107,7 @@ function liquid_gradient_tags(?string $hex): string
     ];
 
     return '<script>window.cineluukGradient=' . json_encode($config, JSON_UNESCAPED_SLASHES) . ';</script>'
-        . '<script defer src="/js/load-gradient.js?v=1"></script>';
+        . '<script defer src="/js/load-gradient.js?v=2"></script>';
 }
 
 function mcm_logo_src(): string
@@ -1435,9 +1435,9 @@ function graphic_custom_font_exts(): array
     return ['woff2', 'woff', 'otf', 'ttf'];
 }
 
-function graphic_custom_font_family(string $kind): string
+function graphic_custom_font_family(string $slug, string $kind): string
 {
-    return 'MCM Club ' . $kind;
+    return 'MCM Club ' . $kind . ' ' . $slug;
 }
 
 function graphic_custom_font_file(string $slug, string $kind): ?string
@@ -1489,7 +1489,7 @@ function graphic_font_face_css(string $slug, ?string $onlyKind = null): string
         if ($file === null || $url === null) {
             continue;
         }
-        $family = graphic_custom_font_family($kind);
+        $family = graphic_custom_font_family($slug, $kind);
         $css .= '@font-face{font-family:"' . $family . '";src:url("' . $url . '") format("' . graphic_custom_font_format($file) . '");font-display:swap;}';
     }
 
@@ -1721,6 +1721,52 @@ function graphic_template_ratios(): array
     ];
 }
 
+function graphic_format_key(string $value): ?string
+{
+    $value = $value === '4:3' ? '3:4' : $value;
+    return isset(graphic_template_ratios()[$value]) ? $value : null;
+}
+
+function graphic_primary_format(string $club, string $kind): string
+{
+    return graphic_template_ratio_key($club, $kind, graphic_text_styles($club)[$kind] ?? null);
+}
+
+function graphic_active_format_file(string $club, string $kind): string
+{
+    return __DIR__ . '/uploads/templates/' . $club . '__' . $kind . '__active-format.json';
+}
+
+function graphic_active_format(string $club, string $kind): string
+{
+    $path = graphic_active_format_file($club, $kind);
+    $saved = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+    return (is_string($saved) ? graphic_format_key($saved) : null) ?? graphic_primary_format($club, $kind);
+}
+
+function graphic_set_active_format(string $club, string $kind, string $format): bool
+{
+    $path = graphic_active_format_file($club, $kind);
+    $temp = tempnam(dirname($path), '.format-');
+    if ($temp === false) {
+        return false;
+    }
+    if (file_put_contents($temp, json_encode($format)) !== false && rename($temp, $path)) {
+        return true;
+    }
+    unlink($temp);
+    return false;
+}
+
+function graphic_format_storage_slug(string $club, string $kind, string $format): string
+{
+    $primary = graphic_primary_format($club, $kind);
+    if ($format === $primary || graphic_format_key($format) === null) {
+        return $club;
+    }
+    return $club . '__format-' . str_replace(':', 'x', $format);
+}
+
 function graphic_template_ratio_key(string $slug, string $kind, ?array $saved = null): string
 {
     $ratios = graphic_template_ratios();
@@ -1737,7 +1783,7 @@ function graphic_template_ratio_key(string $slug, string $kind, ?array $saved = 
         $file = graphic_default_template_file($kind);
     }
     if ($file === null || !is_file($file)) {
-        return '9:16';
+        return graphic_default_text_styles()[$kind]['ratio'] ?? '9:16';
     }
 
     $size = graphic_template_size($slug, $kind);
@@ -2012,7 +2058,7 @@ function graphic_resolve_font(string $slug, string $kind, string $font): array
     $customUrl = graphic_custom_font_url($slug, $kind);
     if ($font === 'custom' && $customUrl !== null) {
         return [
-            'font' => graphic_custom_font_family($kind),
+            'font' => graphic_custom_font_family($slug, $kind),
             'fontKey' => 'custom',
             'fontUrl' => $customUrl,
         ];
@@ -2030,14 +2076,19 @@ function graphic_resolve_font(string $slug, string $kind, string $font): array
     ];
 }
 
-function graphic_text_max_size(string $part): int
+function graphic_text_max_size(string $part, string $kind = ''): int
 {
-    return $part === 'title' ? 320 : 200;
+    return $part === 'title' || ($part === 'score' && ($kind === 'pause' || $kind === 'final')) ? 320 : 200;
 }
 
 function graphic_outline_color($value): string
 {
     return is_string($value) && preg_match('/^#[0-9a-f]{6}$/iD', $value) === 1 ? strtolower($value) : '';
+}
+
+function graphic_outline_width($value): int
+{
+    return is_numeric($value) && (int) $value > 0 ? min(32, (int) $value) : 0;
 }
 
 function graphic_clean_part_style(string $slug, string $kind, string $part, array $saved, array $fallback): array
@@ -2057,8 +2108,9 @@ function graphic_clean_part_style(string $slug, string $kind, string $part, arra
         $style['color'] = $color;
     }
     $style['outlineColor'] = graphic_outline_color($saved['outlineColor'] ?? '');
+    $style['outlineWidth'] = graphic_outline_width($saved['outlineWidth'] ?? 0);
     $size = (int) ($saved['size'] ?? 0);
-    if ($size >= 16 && $size <= graphic_text_max_size($part)) {
+    if ($size >= 16 && $size <= graphic_text_max_size($part, $kind)) {
         $style['size'] = $size;
     }
     if (is_numeric($saved['x'] ?? null)) {
@@ -2097,24 +2149,124 @@ function graphic_text_styles(string $slug): array
     return is_array($decoded) ? $decoded : [];
 }
 
+function graphic_sponsor_url(string $slug, string $kind, int $slot, array $record): ?string
+{
+    $file = $record['file'] ?? '';
+    $prefix = $slug . '__' . $kind . '__sponsor-' . $slot . '-';
+    if (!is_string($file) || preg_match('/^' . preg_quote($prefix, '/') . '[a-f0-9]{24}\.webp$/D', $file) !== 1) {
+        return null;
+    }
+    return graphic_template_public_url(__DIR__ . '/uploads/templates/' . $file);
+}
+
+function graphic_sponsor_upload(string $temp, string $target): bool
+{
+    $info = @getimagesize($temp);
+    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)
+        || max($info[0], $info[1]) > 3072 || !function_exists('imagewebp')) {
+        return false;
+    }
+    $bytes = file_get_contents($temp);
+    $source = $bytes === false ? false : @imagecreatefromstring($bytes);
+    if ($source === false) {
+        return false;
+    }
+    $scale = min(1, 768 / max($info[0], $info[1]));
+    $width = max(1, (int) round($info[0] * $scale));
+    $height = max(1, (int) round($info[1] * $scale));
+    $image = imagecreatetruecolor($width, $height);
+    imagealphablending($image, false);
+    imagesavealpha($image, true);
+    imagecopyresampled($image, $source, 0, 0, 0, 0, $width, $height, $info[0], $info[1]);
+    return imagewebp($image, $target, 88) && is_file($target) && filesize($target) > 0;
+}
+
+function graphic_save_sponsors(string $slug, string $kind, array $previous, array $frame): array
+{
+    $posted = is_array($_POST['sponsor'] ?? null) ? $_POST['sponsor'] : [];
+    $uploads = $_FILES['sponsor_file'] ?? [];
+    $records = [];
+    $newFiles = [];
+    for ($slot = 1; $slot <= 4; $slot++) {
+        $layout = is_array($posted[$slot] ?? null) ? $posted[$slot] : [];
+        if (($layout['remove'] ?? '') === '1') {
+            continue;
+        }
+        $old = is_array($previous[$slot] ?? null) ? $previous[$slot] : [];
+        $uploadError = $uploads['error'][$slot] ?? UPLOAD_ERR_NO_FILE;
+        if ($uploadError !== UPLOAD_ERR_NO_FILE) {
+            $file = $slug . '__' . $kind . '__sponsor-' . $slot . '-' . bin2hex(random_bytes(12)) . '.webp';
+            $target = __DIR__ . '/uploads/templates/' . $file;
+            $tmp = (string) ($uploads['tmp_name'][$slot] ?? '');
+            if ($uploadError !== UPLOAD_ERR_OK || (int) ($uploads['size'][$slot] ?? 0) > 2 * 1024 * 1024
+                || !is_uploaded_file($tmp) || !graphic_sponsor_upload($tmp, $target)) {
+                foreach (array_merge($newFiles, [$target]) as $path) {
+                    if (is_file($path)) {
+                        unlink($path);
+                    }
+                }
+                return ['error' => t('sponsor_upload_error')];
+            }
+            $newFiles[] = $target;
+        } elseif (graphic_sponsor_url($slug, $kind, $slot, $old) !== null) {
+            $file = $old['file'];
+        } else {
+            continue;
+        }
+        $records[$slot] = [
+            'file' => $file,
+            'x' => max(0, min($frame['width'], (int) ($layout['x'] ?? $old['x'] ?? 72))),
+            'y' => max(0, min($frame['height'], (int) ($layout['y'] ?? $old['y'] ?? $frame['height'] - 170))),
+            'size' => max(24, min(480, (int) ($layout['size'] ?? $old['size'] ?? 144))),
+        ];
+    }
+    return ['records' => $records, 'newFiles' => $newFiles];
+}
+
+function graphic_remove_replaced_sponsors(string $slug, string $kind, array $previous, array $current): void
+{
+    foreach ($previous as $slot => $record) {
+        if (is_array($record) && ($current[$slot]['file'] ?? null) !== ($record['file'] ?? null)
+            && graphic_sponsor_url($slug, $kind, (int) $slot, $record) !== null) {
+            unlink(__DIR__ . '/uploads/templates/' . $record['file']);
+        }
+    }
+}
+
 function graphic_default_text_styles(): array
 {
+    static $styles;
+    if (is_array($styles)) {
+        return $styles;
+    }
     $file = __DIR__ . '/assets/templates/default__style.json';
     if (!is_file($file)) {
         return [];
     }
     $decoded = json_decode((string) file_get_contents($file), true);
 
-    return is_array($decoded) ? $decoded : [];
+    return $styles = is_array($decoded) ? $decoded : [];
 }
 
-function graphic_text_style(string $slug, string $kind): array
+function graphic_text_style(string $club, string $kind, ?string $format = null): array
 {
-    $style = graphic_text_style_defaults($kind, $slug);
+    $format = graphic_format_key($format ?? '') ?? graphic_active_format($club, $kind);
+    $slug = graphic_format_storage_slug($club, $kind, $format);
+    $style = graphic_text_style_defaults($kind, $club);
     $saved = graphic_text_styles($slug)[$kind] ?? null;
-    if (!is_array($saved)) {
-        $fallback = graphic_default_text_styles()[$kind] ?? null;
-        $saved = is_array($fallback) ? $fallback : null;
+    if (!is_array($saved) || !empty($saved['useDefault'])) {
+        $saved = graphic_default_text_styles()[$kind] ?? null;
+        if (isset($saved['formats'][$format])) {
+            $saved = $saved['formats'][$format];
+        }
+        if (is_array($saved) && $saved['ratio'] !== $format) {
+            $heightScale = graphic_frame($format)['height'] / graphic_frame($saved['ratio'])['height'];
+            $saved['y'] = (int) round($saved['y'] * $heightScale);
+            foreach ($saved['parts'] as $part => $position) {
+                $saved['parts'][$part]['y'] = (int) round($position['y'] * $heightScale);
+                $saved['parts'][$part]['size'] = max(16, (int) round($position['size'] * min(1, $heightScale)));
+            }
+        }
     }
     if (!is_array($saved)) {
         $saved = null;
@@ -2122,7 +2274,7 @@ function graphic_text_style(string $slug, string $kind): array
         $font = (string) ($saved['font'] ?? '');
         $customUrl = graphic_custom_font_url($slug, $kind);
         if ($font === 'custom' && $customUrl !== null) {
-            $style['font'] = graphic_custom_font_family($kind);
+            $style['font'] = graphic_custom_font_family($slug, $kind);
             $style['fontKey'] = 'custom';
             $style['fontUrl'] = $customUrl;
         } elseif (isset(graphic_text_fonts()[$font])) {
@@ -2134,7 +2286,7 @@ function graphic_text_style(string $slug, string $kind): array
             $style['color'] = $color;
         }
         $size = (int) ($saved['size'] ?? 0);
-        if ($size >= 16 && $size <= 200) {
+        if ($size >= 16 && $size <= graphic_text_max_size('score', $kind)) {
             $style['size'] = $size;
         }
         $style['bold'] = !empty($saved['bold']);
@@ -2147,9 +2299,18 @@ function graphic_text_style(string $slug, string $kind): array
         if (array_key_exists('uppercase', $saved)) {
             $style['uppercase'] = !empty($saved['uppercase']);
         }
-        $style = graphic_upgrade_legacy_look($style, $kind, $slug, ($saved['unit'] ?? '') === 'px');
+        $style = graphic_upgrade_legacy_look($style, $kind, $club, ($saved['unit'] ?? '') === 'px');
     }
-    $style['ratio'] = graphic_template_ratio_key($slug, $kind, $saved);
+    $style['ratio'] = $format;
+    $style['sponsors'] = [];
+    foreach ($saved['sponsors'] ?? [] as $slot => $sponsor) {
+        if ((int) $slot >= 1 && (int) $slot <= 4 && is_array($sponsor)) {
+            $url = graphic_sponsor_url($slug, $kind, (int) $slot, $sponsor);
+            if ($url !== null) {
+                $style['sponsors'][(int) $slot] = array_replace($sponsor, ['url' => $url]);
+            }
+        }
+    }
     $place = graphic_pixel_position($kind, $style['ratio'], $saved);
     $style['x'] = $place['x'];
     $style['y'] = $place['y'];
@@ -2198,7 +2359,7 @@ function graphic_text_style(string $slug, string $kind): array
                 $defaults[$part]
             );
             if ($savedPart !== []) {
-                $parts[$part] = graphic_upgrade_legacy_look($parts[$part], $kind, $slug, ($saved['unit'] ?? '') === 'px');
+                $parts[$part] = graphic_upgrade_legacy_look($parts[$part], $kind, $club, ($saved['unit'] ?? '') === 'px');
             }
             if ($part === 'title') {
                 $titleText = array_key_exists('text', $savedPart)
@@ -2270,12 +2431,9 @@ function graphic_pixel_position(string $kind, string $ratio, ?array $saved): arr
     ];
 }
 
-function graphic_output_size(string $slug, string $kind): array
+function graphic_output_size(string $slug, string $kind, ?string $format = null): array
 {
-    $style = graphic_text_style($slug, $kind);
-    $ratios = graphic_template_ratios();
-
-    return $ratios[$style['ratio']] ?? $ratios['9:16'];
+    return graphic_frame(graphic_format_key($format ?? '') ?? graphic_active_format($slug, $kind));
 }
 
 function selected_processed_photo(array $images): ?string
@@ -2433,8 +2591,9 @@ function save_graphic_text_style(string $slug, string $kind, array $previousStyl
     if (preg_match('/^#[0-9a-f]{6}$/', $color) !== 1) {
         return ['error' => t('color_missing')];
     }
-    $size = (int) ($_POST['size'] ?? 0);
-    $maxSize = graphic_text_max_size((string) ($_POST['style_part'] ?? ''));
+    $stylePart = (string) ($_POST['style_part'] ?? '');
+    $size = (int) ($_POST['size'] ?? $previousStyle['parts'][$stylePart]['size'] ?? $previousStyle['size']);
+    $maxSize = graphic_text_max_size($stylePart, $kind);
     if ($size < 16 || $size > $maxSize) {
         return ['error' => t('size_range', ['max' => $maxSize])];
     }
@@ -2520,7 +2679,7 @@ function save_graphic_text_style(string $slug, string $kind, array $previousStyl
                 return ['error' => t('color_missing')];
             }
             $partSize = (int) ($posted['size'] ?? 0);
-            $partMaxSize = graphic_text_max_size($part);
+            $partMaxSize = graphic_text_max_size($part, $kind);
             if ($partSize < 16 || $partSize > $partMaxSize) {
                 return ['error' => t('size_range', ['max' => $partMaxSize])];
             }
@@ -2530,6 +2689,7 @@ function save_graphic_text_style(string $slug, string $kind, array $previousStyl
                 'font' => $partFont,
                 'color' => $partColor,
                 'outlineColor' => graphic_outline_color($posted['outlineColor'] ?? ''),
+                'outlineWidth' => graphic_outline_width($posted['outlineWidth'] ?? 0),
                 'size' => $partSize,
                 'x' => max(0, min($frame['width'], $partX)),
                 'y' => max(0, min($frame['height'], $partY)),
@@ -2556,9 +2716,18 @@ function save_graphic_text_style(string $slug, string $kind, array $previousStyl
         $savedStyle['align'] = $parts[$lead]['align'];
         $savedStyle['uppercase'] = $parts[$lead]['uppercase'];
     }
+    $previousSponsors = $all[$kind]['sponsors'] ?? [];
+    $sponsors = graphic_save_sponsors($slug, $kind, $previousSponsors, $frame);
+    if (isset($sponsors['error'])) {
+        return $sponsors;
+    }
+    $savedStyle['sponsors'] = $sponsors['records'];
     $all[$kind] = $savedStyle;
     $image = save_graphic_template($slug, $kind, $previousStyle);
     if (isset($image['error'])) {
+        foreach ($sponsors['newFiles'] as $path) {
+            unlink($path);
+        }
         return $image;
     }
     $written = file_put_contents(
@@ -2567,7 +2736,14 @@ function save_graphic_text_style(string $slug, string $kind, array $previousStyl
         LOCK_EX
     );
 
-    return $written === false ? ['error' => t('font_save_fail')] : ['ok' => true];
+    if ($written === false) {
+        foreach ($sponsors['newFiles'] as $path) {
+            unlink($path);
+        }
+        return ['error' => t('font_save_fail')];
+    }
+    graphic_remove_replaced_sponsors($slug, $kind, $previousSponsors, $sponsors['records']);
+    return ['ok' => true];
 }
 
 function graphic_template_source_file(string $slug, string $kind): ?string
@@ -2739,7 +2915,7 @@ function delete_graphic_template(string $slug, string $kind): array
     return ['ok' => true];
 }
 
-function reset_graphic_template(string $slug, string $kind): array
+function reset_graphic_template(string $slug, string $kind, string $format): array
 {
     $reset = delete_graphic_template($slug, $kind);
     if (isset($reset['error'])) {
@@ -2757,13 +2933,13 @@ function reset_graphic_template(string $slug, string $kind): array
         }
     }
     $styles = graphic_text_styles($slug);
-    if (array_key_exists($kind, $styles)) {
-        unset($styles[$kind]);
-        $json = json_encode($styles, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($json === false || file_put_contents(graphic_style_file($slug), $json, LOCK_EX) === false) {
-            return ['error' => t('font_save_fail')];
-        }
+    $previousSponsors = $styles[$kind]['sponsors'] ?? [];
+    $styles[$kind] = ['ratio' => $format, 'useDefault' => true];
+    $json = json_encode($styles, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false || file_put_contents(graphic_style_file($slug), $json, LOCK_EX) === false) {
+        return ['error' => t('font_save_fail')];
     }
+    graphic_remove_replaced_sponsors($slug, $kind, $previousSponsors, []);
 
     return ['ok' => true];
 }
@@ -2820,10 +2996,15 @@ function save_graphic_template(string $slug, string $kind, array $previousStyle)
         return ['error' => t('upload_fail')];
     }
 
-    $info = @getimagesize((string) $file['tmp_name']);
+    $tmp = (string) $file['tmp_name'];
+    $info = @getimagesize($tmp);
     $image = false;
     if (is_array($info) && $info[2] === IMAGETYPE_JPEG && function_exists('imagecreatefromjpeg')) {
-        $image = imagecreatefromjpeg((string) $file['tmp_name']);
+        $image = @imagecreatefromjpeg($tmp);
+        if ($image !== false && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($tmp);
+            $image = phone_photo_orient_image($image, (int) ($exif['Orientation'] ?? 1));
+        }
     } elseif (is_array($info) && $info[2] === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
         $image = imagecreatefrompng((string) $file['tmp_name']);
     } elseif (is_array($info) && $info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) {
@@ -2865,19 +3046,23 @@ function render_brand_head(?array $user, bool $back = true, string $buttonAttrs 
         echo '<span></span>';
     }
     echo '<div class="brand-lockup">';
-    echo '<img class="logo" src="' . h(mcm_logo_src()) . '" alt="Matchday Content Manager">';
+    echo '<img class="logo" src="' . h(mcm_logo_src()) . '" alt="' . ($user === null ? '' : 'Matchday Content Manager') . '">';
     echo '<span class="brand-rule" aria-hidden="true"></span>';
-    if ($profileLink) {
-        echo '<a class="club-mark" href="/profile.php" aria-label="' . h(t('profile')) . '">';
+    if ($user === null) {
+        echo '<p class="brand-name">Matchday<br>Content<br>Manager</p>';
     } else {
-        echo '<span class="club-mark">';
+        if ($profileLink) {
+            echo '<a class="club-mark" href="/profile.php" aria-label="' . h(t('profile')) . '">';
+        } else {
+            echo '<span class="club-mark">';
+        }
+        if ($clubLogo !== null) {
+            echo '<img src="' . h($clubLogo) . '" alt="' . h($club) . '">';
+        } else {
+            echo '<span>' . h(club_initials($club)) . '</span>';
+        }
+        echo $profileLink ? '</a>' : '</span>';
     }
-    if ($clubLogo !== null) {
-        echo '<img src="' . h($clubLogo) . '" alt="' . h($club) . '">';
-    } else {
-        echo '<span>' . h(club_initials($club)) . '</span>';
-    }
-    echo $profileLink ? '</a>' : '</span>';
     echo '</div></div>';
 }
 

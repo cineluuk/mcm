@@ -7,14 +7,26 @@
     }
 
     let liquidApp = null;
+    const isAndroid = navigator.userAgentData?.platform === "Android" || /\bAndroid\b/i.test(navigator.userAgent);
+    let androidStarted = false;
 
     function initLiquidGradient() {
+        if (isAndroid && androidStarted) {
+            return;
+        }
         const existingCanvas = document.getElementById("webGLApp");
         if (existingCanvas) {
             existingCanvas.remove();
         }
 
-        liquidApp = new LiquidGradientApp();
+        try {
+            liquidApp = new LiquidGradientApp();
+        } catch (error) {
+            if (!isAndroid || !/^Error creating WebGL context/i.test(error?.message || "")) {
+                throw error;
+            }
+        }
+        androidStarted = isAndroid;
     }
 
     class TouchTexture {
@@ -490,7 +502,7 @@
         new LiquidGradientApp();
     }
 
-    window.addEventListener("pageshow", () => {
-        restartLiquidGradient();
-    });
+    if (!isAndroid) {
+        window.addEventListener("pageshow", restartLiquidGradient);
+    }
 })();

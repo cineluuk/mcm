@@ -48,6 +48,10 @@
         return x;
     }
 
+    function outlineWidth(style, paintSize) {
+        return Number(style.outlineWidth) || Math.max(2, paintSize * 0.065);
+    }
+
     function paintGlyph(ctx, text, x, y, style, paintSize) {
         ctx.save();
         if (style && style.italic) {
@@ -59,7 +63,7 @@
         var outline = style && style.outlineColor;
         if (/^#[0-9a-fA-F]{6}$/.test(outline)) {
             ctx.lineJoin = 'round';
-            ctx.lineWidth = (style.bold ? Math.max(1.2, paintSize * 0.05) : 0) + Math.max(2, paintSize * 0.065);
+            ctx.lineWidth = (style.bold ? Math.max(1.2, paintSize * 0.05) : 0) + outlineWidth(style, paintSize);
             ctx.strokeStyle = outline;
             ctx.strokeText(text, x, y);
         }
@@ -329,6 +333,39 @@
         return drawCaptain(ctx, x, y, style, size, mark);
     }
 
+    function drawSponsor(ctx, image, style) {
+        if (!image || !image.complete || !image.naturalWidth) {
+            return null;
+        }
+        var width = Number(style.size);
+        var height = width * image.naturalHeight / image.naturalWidth;
+        var box = { x: Number(style.x), y: Number(style.y), width: width, height: height };
+        ctx.drawImage(image, box.x, box.y, width, height);
+        return box;
+    }
+
+    function loadSponsors(styles, draw) {
+        var logos = Object.values(styles || {}).map(function (style) {
+            var image = new Image();
+            var ready = new Promise(function (resolve) {
+                image.onload = function () {
+                    resolve();
+                    draw();
+                };
+                image.onerror = resolve;
+            });
+            image.src = style.url;
+            return { image: image, style: style, ready: ready };
+        });
+        function paint(ctx) {
+            logos.forEach(function (logo) {
+                drawSponsor(ctx, logo.image, logo.style);
+            });
+        }
+        paint.ready = Promise.all(logos.map(function (logo) { return logo.ready; }));
+        return paint;
+    }
+
     function drawLineupInline(ctx, options) {
         var rows = options.rows || [];
         var nameStyle = options.nameStyle || {};
@@ -422,6 +459,7 @@
     }
 
     window.mcmGraphicText = {
+        outlineWidth: outlineWidth,
         family: family,
         font: font,
         align: align,
@@ -436,6 +474,8 @@
         drawCaptain: drawCaptain,
         drawLineupInline: drawLineupInline,
         drawLineupAttachedCaptain: drawLineupAttachedCaptain,
+        drawSponsor: drawSponsor,
+        loadSponsors: loadSponsors,
         lineupRowStep: lineupRowStep,
         lineupNumberX: lineupNumberX,
         drawLineupName: drawLineupName,

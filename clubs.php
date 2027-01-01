@@ -41,7 +41,7 @@ function swiss_teams(): array
         return $teams;
     }
 
-    $fetched = fetch_cineluuk_clubs();
+    $fetched = fetch_cineluuk_clubs($cached !== null);
     if ($fetched === []) {
         $teams = swiss_teams_normalize($cached ?? []);
 
@@ -233,8 +233,18 @@ function club_players(string $club, bool $includePhotos = true): array
         return [];
     }
 
-    $rows = cineluuk_api_data('/mcm/clubs/' . rawurlencode($slug) . '/players');
+    $cache = __DIR__ . '/data/api-fallback/players-' . $slug . '.json';
+    $snapshotTime = is_file($cache) ? filemtime($cache) : false;
+    $hasSnapshot = $snapshotTime !== false && $snapshotTime >= time() - 7 * 86400;
+    $unavailable = false;
+    $rows = cineluuk_api_data('/mcm/clubs/' . rawurlencode($slug) . '/players', $hasSnapshot, $unavailable);
+    $fromSnapshot = $unavailable && $hasSnapshot;
+    if ($fromSnapshot) {
+        $rows = json_decode((string) @file_get_contents($cache), true);
+    }
+
     $players = [];
+    $snapshot = [];
     $apiPhotoAccess = [];
     foreach (is_array($rows) ? $rows : [] as $row) {
         if (!is_array($row)) {
@@ -246,15 +256,23 @@ function club_players(string $club, bool $includePhotos = true): array
             continue;
         }
         $number = $row['shirtNumber'] ?? null;
-        $photo = trim((string) ($row['photo'] ?? ''));
+        $photo = $fromSnapshot ? '' : trim((string) ($row['photo'] ?? ''));
         $apiPhotoAccess[$id] = $photo !== '';
+        $position = trim((string) ($row['position'] ?? ''));
+        $number = is_numeric($number) ? (int) $number : null;
+        $snapshot[] = ['id' => $id, 'name' => $name, 'shirtNumber' => $number, 'position' => $position];
         $players[] = [
             'id' => $id,
             'name' => $name,
-            'number' => is_numeric($number) ? (int) $number : null,
-            'position' => trim((string) ($row['position'] ?? '')),
+            'number' => $number,
+            'position' => $position,
             'photo' => $includePhotos && $photo !== '' ? '/player-photo.php?id=' . rawurlencode($id) : '',
         ];
+    }
+    if (!$unavailable && is_array($rows)) {
+        store_club_roster_snapshot($cache, $snapshot, $snapshotTime);
+    } elseif (!$unavailable && $snapshotTime !== false) {
+        @unlink($cache);
     }
 
     foreach (local_club_players($slug, $includePhotos) as $player) {
@@ -262,11 +280,11 @@ function club_players(string $club, bool $includePhotos = true): array
     }
 
     $hidden = club_player_hidden($slug);
-    if ($includePhotos && is_array($rows) && session_status() === PHP_SESSION_ACTIVE) {
+    if ($includePhotos && session_status() === PHP_SESSION_ACTIVE) {
         $_SESSION['mcm_api_photo_access'] = [
             'club' => $slug,
-            'until' => time() + 300,
-            'players' => array_diff_key($apiPhotoAccess, $hidden),
+            'until' => time() + ($unavailable ? 30 : 300),
+            'players' => $fromSnapshot ? [] : array_diff_key($apiPhotoAccess, $hidden),
         ];
     }
     $players = array_values(array_filter($players, static function (array $player) use ($hidden): bool {
@@ -281,7 +299,7 @@ function club_players(string $club, bool $includePhotos = true): array
         }
         $players[$index]['name'] = (string) $edit['name'];
         $players[$index]['number'] = $edit['number'];
-        if ($includePhotos && (int) $edit['has_photo'] === 1) {
+        if ($includePhotos && !$fromSnapshot && (int) $edit['has_photo'] === 1) {
             $file = club_player_edit_photo_file($slug, (string) $player['id']);
             if ($file !== null) {
                 $stamp = (string) filemtime($file);
@@ -709,8 +727,32 @@ function save_player_jpeg(array $file, string $path, bool $required): string
     return '';
 }
 
-function cineluuk_api_get(string $path): ?string
+function store_club_roster_snapshot(string $path, array $players, int|false $mtime): void
 {
+    $json = json_encode($players, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json === false) {
+        return;
+    }
+    if ($mtime !== false && @file_get_contents($path) === $json) {
+        if ($mtime < time() - 3600) {
+            @touch($path);
+        }
+        return;
+    }
+
+    $dir = dirname($path);
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return;
+    }
+    $temp = @tempnam($dir, '.roster-');
+    if ($temp !== false && (@file_put_contents($temp, $json) !== strlen($json) || !@rename($temp, $path))) {
+        @unlink($temp);
+    }
+}
+
+function cineluuk_api_get(string $path, bool $hasFallback = false, bool &$unavailable = false): ?string
+{
+    $unavailable = false;
     if (!function_exists('curl_init') || !str_starts_with($path, '/mcm/') || str_contains($path, '..')) {
         return null;
     }
@@ -723,6 +765,17 @@ function cineluuk_api_get(string $path): ?string
         return null;
     }
 
+    $retryDir = __DIR__ . '/data/api-fallback';
+    $originRetry = $retryDir . '/retry-' . hash('sha256', $base);
+    $pathRetry = $retryDir . '/retry-' . hash('sha256', $base . $path);
+    $cutoff = time() - 30;
+    foreach ([$originRetry, $pathRetry] as $retryFile) {
+        if (is_file($retryFile) && filemtime($retryFile) > $cutoff) {
+            $unavailable = true;
+            return null;
+        }
+    }
+
     $ch = curl_init($base . $path);
     if ($ch === false) {
         return null;
@@ -730,11 +783,20 @@ function cineluuk_api_get(string $path): ?string
 
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 8,
+        CURLOPT_CONNECTTIMEOUT_MS => $hasFallback ? 650 : 1500,
+        CURLOPT_TIMEOUT_MS => $hasFallback ? 1500 : 8000,
         CURLOPT_HTTPHEADER => ['X-Api-Key: ' . $key],
     ]);
     $body = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = curl_errno($ch);
+    $unavailable = $error !== 0 || $code >= 500 || in_array($code, [408, 429], true);
+    if ($unavailable) {
+        if (is_dir($retryDir) || @mkdir($retryDir, 0700, true)) {
+            // A connection with no HTTP response can affect every endpoint on this host.
+            @touch($error !== 0 && $code === 0 ? $originRetry : $pathRetry);
+        }
+    }
     if (!is_string($body) || $code !== 200) {
         return null;
     }
@@ -742,11 +804,12 @@ function cineluuk_api_get(string $path): ?string
     return $body;
 }
 
-function cineluuk_api_data(string $path): mixed
+function cineluuk_api_data(string $path, bool $hasFallback = false, bool &$unavailable = false): mixed
 {
-    $body = cineluuk_api_get($path);
+    $body = cineluuk_api_get($path, $hasFallback, $unavailable);
     $decoded = is_string($body) ? json_decode($body, true) : null;
     if (!is_array($decoded) || !array_key_exists('data', $decoded)) {
+        $unavailable = $unavailable || is_string($body);
         return null;
     }
 
@@ -765,20 +828,14 @@ function club_schedule(string $club): array
     }
 
     $cache = __DIR__ . '/data/schedule-' . $slug . '.json';
-    if (is_file($cache) && filemtime($cache) >= time() - 30 * 60) {
-        $cached = json_decode((string) file_get_contents($cache), true);
-        if (is_array($cached)) {
-            return $schedules[$slug] = $cached;
-        }
+    $cached = is_file($cache) ? json_decode((string) file_get_contents($cache), true) : null;
+    if (is_array($cached) && filemtime($cache) >= time() - 30 * 60) {
+        return $schedules[$slug] = $cached;
     }
 
-    $rows = cineluuk_api_data('/mcm/clubs/' . rawurlencode($slug) . '/schedule');
+    $rows = cineluuk_api_data('/mcm/clubs/' . rawurlencode($slug) . '/schedule', is_array($cached));
     if (!is_array($rows)) {
-        if (is_file($cache)) {
-            $cached = json_decode((string) file_get_contents($cache), true);
-            return $schedules[$slug] = is_array($cached) ? $cached : [];
-        }
-        return $schedules[$slug] = [];
+        return $schedules[$slug] = is_array($cached) ? $cached : [];
     }
 
     $schedule = [];
@@ -884,13 +941,13 @@ function sync_club_schedule(string $club): void
     }
 }
 
-function fetch_cineluuk_clubs(): array
+function fetch_cineluuk_clubs(bool $hasFallback = false): array
 {
     if (!function_exists('curl_init')) {
         return [];
     }
 
-    $rows = cineluuk_api_data('/mcm/clubs');
+    $rows = cineluuk_api_data('/mcm/clubs', $hasFallback);
     if (!is_array($rows)) {
         return [];
     }
@@ -1008,8 +1065,9 @@ function club_icon_source_file(string $slug): ?string
         mkdir($dir, 0755, true);
     }
     $file = $dir . '/' . $slug . '-mcm.png';
-    if (!is_file($file) || filemtime($file) < time() - 7 * 24 * 3600) {
-        $body = cineluuk_api_get('/mcm/clubs/' . rawurlencode($slug) . '/logo');
+    $hasLogo = is_file($file);
+    if (!$hasLogo || filemtime($file) < time() - 7 * 24 * 3600) {
+        $body = cineluuk_api_get('/mcm/clubs/' . rawurlencode($slug) . '/logo', $hasLogo);
         if (is_string($body) && str_starts_with($body, "\x89PNG")) {
             file_put_contents($file, $body);
         }

@@ -226,13 +226,7 @@ function render_legal_page(string $kind): void
     echo '<a class="text-back" href="' . h($back) . '" aria-label="' . h(t('back')) . '">';
     echo '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5L8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
     echo '<span>' . h(t('back')) . '</span></a>';
-    if (is_array($user)) {
-        render_brand_head($user, false);
-    } else {
-        echo '<div class="gallery-head"><span></span><div class="brand-lockup">';
-        echo '<img class="logo" src="' . h(mcm_logo_src()) . '" alt="Matchday Content Manager">';
-        echo '</div></div>';
-    }
+    render_brand_head($user, false);
     echo '<h1>' . h($title) . '</h1>';
     $sections = legal_sections($kind);
     $last = count($sections) - 1;

@@ -8,8 +8,16 @@ $user = require_login();
 $slug = club_slug((string) $user['club']);
 $kinds = graphic_template_kinds();
 $error = '';
+$shownKind = (string) ($_GET['kind'] ?? '');
+$shownFormat = graphic_format_key((string) ($_GET['format'] ?? ''));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $kind = (string) ($_POST['kind'] ?? '');
+    if (isset($kinds[$kind])) {
+        $shownKind = $kind;
+        $shownFormat = graphic_format_key((string) ($_POST['ratio'] ?? '')) ?? graphic_active_format($slug, $kind);
+        $_POST['ratio'] = $shownFormat;
+        $storageSlug = graphic_format_storage_slug($slug, $kind, $shownFormat);
+    }
     $wantsJson = (string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
     if (!csrf_ok()) {
         $error = t('graphic_resend');
@@ -27,8 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif (in_array($_POST['action'] ?? '', ['clear_test', 'reset_template'], true)) {
         $cleared = $_POST['action'] === 'reset_template'
-            ? reset_graphic_template($slug, $kind)
-            : delete_graphic_template($slug, $kind);
+            ? reset_graphic_template($storageSlug, $kind, $shownFormat)
+            : delete_graphic_template($storageSlug, $kind);
         if ($wantsJson) {
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(isset($cleared['error']) ? ['ok' => false, 'error' => $cleared['error']] : ['ok' => true], JSON_UNESCAPED_UNICODE);
@@ -37,32 +45,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($cleared['error'])) {
             $error = (string) $cleared['error'];
         } else {
-            header('Location: /templates.php', true, 302);
+            header('Location: /templates.php?' . http_build_query(['kind' => $kind, 'format' => $shownFormat]), true, 302);
             exit;
         }
     } elseif (in_array((string) ($_POST['action'] ?? ''), ['save_captain_mark', 'save_sub_captain_mark'], true)) {
-        $savedMark = $kind === 'lineup' ? save_graphic_captain_mark($slug, $_POST['action'] === 'save_sub_captain_mark') : ['error' => t('captain_mark_fail')];
+        $savedMark = $kind === 'lineup' ? save_graphic_captain_mark($storageSlug, $_POST['action'] === 'save_sub_captain_mark') : ['error' => t('captain_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(isset($savedMark['error']) ? ['ok' => false, 'error' => $savedMark['error']] : ['ok' => true, 'url' => $savedMark['url']], JSON_UNESCAPED_UNICODE);
         exit;
     } elseif (in_array((string) ($_POST['action'] ?? ''), ['clear_captain_mark', 'clear_sub_captain_mark'], true)) {
-        $clearedMark = $kind === 'lineup' ? delete_graphic_captain_mark($slug, $_POST['action'] === 'clear_sub_captain_mark') : ['error' => t('captain_mark_fail')];
+        $clearedMark = $kind === 'lineup' ? delete_graphic_captain_mark($storageSlug, $_POST['action'] === 'clear_sub_captain_mark') : ['error' => t('captain_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(isset($clearedMark['error']) ? ['ok' => false, 'error' => $clearedMark['error']] : ['ok' => true], JSON_UNESCAPED_UNICODE);
         exit;
     } elseif ((string) ($_POST['action'] ?? '') === 'save_number_mark') {
-        $savedMark = $kind === 'lineup' ? save_graphic_number_mark($slug) : ['error' => t('number_mark_fail')];
+        $savedMark = $kind === 'lineup' ? save_graphic_number_mark($storageSlug) : ['error' => t('number_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(isset($savedMark['error']) ? ['ok' => false, 'error' => $savedMark['error']] : ['ok' => true, 'url' => $savedMark['url']], JSON_UNESCAPED_UNICODE);
         exit;
     } elseif ((string) ($_POST['action'] ?? '') === 'clear_number_mark') {
-        $clearedMark = $kind === 'lineup' ? delete_graphic_number_mark($slug) : ['error' => t('number_mark_fail')];
+        $clearedMark = $kind === 'lineup' ? delete_graphic_number_mark($storageSlug) : ['error' => t('number_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(isset($clearedMark['error']) ? ['ok' => false, 'error' => $clearedMark['error']] : ['ok' => true], JSON_UNESCAPED_UNICODE);
         exit;
     } else {
-        $previousStyle = graphic_text_style($slug, $kind);
-        $fontFile = save_graphic_custom_font($slug, $kind);
+        $previousStyle = graphic_text_style($slug, $kind, $shownFormat);
+        $fontFile = save_graphic_custom_font($storageSlug, $kind);
         if (!empty($fontFile['saved'])) {
             $_POST['font'] = 'custom';
             if (graphic_style_part_keys($kind) !== []) {
@@ -80,7 +88,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_POST['part'][$stylePart]['font'] = 'custom';
             }
         }
-        $style = isset($fontFile['error']) ? $fontFile : save_graphic_text_style($slug, $kind, $previousStyle);
+        $style = isset($fontFile['error']) ? $fontFile : save_graphic_text_style($storageSlug, $kind, $previousStyle);
+        if (!isset($style['error']) && !graphic_set_active_format($slug, $kind, $shownFormat)) {
+            $style = ['error' => t('template_format_save_fail')];
+        }
         if (isset($style['error'])) {
             $error = (string) $style['error'];
         } elseif ($wantsJson) {
@@ -88,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
             exit;
         } else {
-            header('Location: /templates.php?saved=' . rawurlencode($kind), true, 302);
+            header('Location: /templates.php?' . http_build_query(['kind' => $kind, 'format' => $shownFormat, 'saved' => $kind]), true, 302);
             exit;
         }
         if ($wantsJson) {
@@ -100,7 +111,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 page_start(t('templates_title'), false, true);
-echo graphic_font_face_css($slug);
 ?>
 <div class="templates-page">
 <a class="text-back" href="/" aria-label="<?= h(t('back')) ?>">
@@ -127,16 +137,20 @@ $samples = [
 <div class="template-grid">
 <?php foreach ($kinds as $kind => $label): ?>
     <?php
-    $ownUrl = graphic_template_own_source_url($slug, $kind);
-    $url = graphic_template_source_url($slug, $kind);
-    $style = graphic_text_style($slug, $kind);
+    $format = ($shownKind === $kind ? $shownFormat : null) ?? graphic_active_format($slug, $kind);
+    $storageSlug = graphic_format_storage_slug($slug, $kind, $format);
+    $ownUrl = graphic_template_own_source_url($storageSlug, $kind);
+    $url = graphic_template_source_url($storageSlug, $kind);
+    $style = graphic_text_style($slug, $kind, $format);
+    $frame = graphic_frame($style['ratio']);
     $hasOwnImage = $ownUrl !== null;
     $hasImage = $url !== null;
-    $hasCustom = graphic_custom_font_file($slug, $kind) !== null;
+    $hasCustom = graphic_custom_font_file($storageSlug, $kind) !== null;
     $fontKey = (string) ($style['fontKey'] ?? $style['font']);
     ?>
-    <section class="template-card<?= $kind === 'lineup' ? ' template-card-lineup' : '' ?>">
+    <section class="template-card">
         <h2><?= h($label) ?></h2>
+        <?= graphic_font_face_css($storageSlug, $kind) ?>
         <form class="template-style" method="post" action="/templates.php" enctype="multipart/form-data">
             <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
             <input type="hidden" name="kind" value="<?= h($kind) ?>">
@@ -158,6 +172,7 @@ $samples = [
                 <input type="hidden" name="part[<?= h($partKey) ?>][font]" value="<?= h((string) ($partStyle['fontKey'] ?? $partStyle['font'])) ?>">
                 <input type="hidden" name="part[<?= h($partKey) ?>][color]" value="<?= h((string) $partStyle['color']) ?>">
                 <input type="hidden" name="part[<?= h($partKey) ?>][outlineColor]" value="<?= h($partStyle['outlineColor'] ?? '') ?>">
+                <input type="hidden" name="part[<?= h($partKey) ?>][outlineWidth]" value="<?= (int) ($partStyle['outlineWidth'] ?? 0) ?>">
                 <input type="hidden" name="part[<?= h($partKey) ?>][size]" value="<?= (int) $partStyle['size'] ?>">
                 <input type="hidden" name="part[<?= h($partKey) ?>][x]" value="<?= (int) $partStyle['x'] ?>">
                 <input type="hidden" name="part[<?= h($partKey) ?>][y]" value="<?= (int) $partStyle['y'] ?>">
@@ -186,8 +201,8 @@ $samples = [
             </label>
             </div>
             <div class="template-preview">
-            <div class="template-preview-frame">
-            <canvas class="template-stage" data-kind="<?= h($kind) ?>" data-lines="<?= h(json_encode($samples[$kind], JSON_UNESCAPED_UNICODE)) ?>"<?= $kind === 'lineup' ? ' data-subs="' . h(json_encode([t('sample_sub_1'), t('sample_sub_2'), t('sample_sub_3'), t('sample_sub_4'), t('sample_sub_5'), t('sample_sub_6'), t('sample_sub_7'), t('sample_sub_8'), t('sample_sub_9')], JSON_UNESCAPED_UNICODE)) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['captainMarkUrl']) ? ' data-captain-mark="' . h((string) $style['captainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['subCaptainMarkUrl']) ? ' data-sub-captain-mark="' . h((string) $style['subCaptainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['numberMarkUrl']) ? ' data-number-mark="' . h((string) $style['numberMarkUrl']) . '"' : '' ?> data-zoom="<?= h((string) $style['imageZoom']) ?>" data-image-x="<?= $style['imageX'] === null ? '' : h((string) $style['imageX']) ?>" data-image-y="<?= $style['imageY'] === null ? '' : h((string) $style['imageY']) ?>" data-font-family="<?= h(graphic_custom_font_family($kind)) ?>" data-custom-label="<?= h(t('custom_font')) ?>"<?= $hasImage ? ' data-src="' . h($url) . '"' : '' ?><?= $hasOwnImage ? ' data-own-src="' . h((string) $ownUrl) . '"' : '' ?><?= (!$hasOwnImage && $hasImage) ? ' data-default-src="' . h($url) . '"' : '' ?>></canvas>
+            <div class="template-preview-frame" style="--template-width:<?= (int) $frame['width'] ?>;--template-height:<?= (int) $frame['height'] ?>">
+            <canvas class="template-stage" width="<?= (int) $frame['width'] ?>" height="<?= (int) $frame['height'] ?>" data-kind="<?= h($kind) ?>" data-lines="<?= h(json_encode($samples[$kind], JSON_UNESCAPED_UNICODE)) ?>"<?= $kind === 'lineup' ? ' data-subs="' . h(json_encode([t('sample_sub_1'), t('sample_sub_2'), t('sample_sub_3'), t('sample_sub_4'), t('sample_sub_5'), t('sample_sub_6'), t('sample_sub_7'), t('sample_sub_8'), t('sample_sub_9')], JSON_UNESCAPED_UNICODE)) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['captainMarkUrl']) ? ' data-captain-mark="' . h((string) $style['captainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['subCaptainMarkUrl']) ? ' data-sub-captain-mark="' . h((string) $style['subCaptainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['numberMarkUrl']) ? ' data-number-mark="' . h((string) $style['numberMarkUrl']) . '"' : '' ?> data-zoom="<?= h((string) $style['imageZoom']) ?>" data-image-x="<?= $style['imageX'] === null ? '' : h((string) $style['imageX']) ?>" data-image-y="<?= $style['imageY'] === null ? '' : h((string) $style['imageY']) ?>" data-font-family="<?= h(graphic_custom_font_family($storageSlug, $kind)) ?>" data-custom-label="<?= h(t('custom_font')) ?>"<?= $hasImage ? ' data-src="' . h($url) . '"' : '' ?><?= $hasOwnImage ? ' data-own-src="' . h((string) $ownUrl) . '"' : '' ?><?= (!$hasOwnImage && $hasImage) ? ' data-default-src="' . h($url) . '"' : '' ?>></canvas>
             </div>
             </div>
             <div class="template-tools">
@@ -266,8 +281,13 @@ $samples = [
                 </div>
                 <label class="template-slider">
                     <span aria-hidden="true">A</span>
-                    <input name="size" type="range" min="16" max="<?= graphic_text_max_size('') ?>" step="1" data-title-max="<?= graphic_text_max_size('title') ?>" value="<?= (int) $style['size'] ?>" aria-label="<?= h(t('size')) ?>">
+                    <input name="size" type="range" min="16" max="<?= graphic_text_max_size('score', $kind) ?>" step="1" data-title-max="<?= graphic_text_max_size('title') ?>" data-score-max="<?= graphic_text_max_size('score', $kind) ?>" value="<?= (int) $style['size'] ?>" aria-label="<?= h(t('size')) ?>">
                     <span class="template-size-lg" aria-hidden="true">A</span>
+                </label>
+                <label class="template-slider template-outline-width" hidden>
+                    <span><?= h(t('text_outline_width')) ?></span>
+                    <input data-outline-width type="range" min="1" max="32" step="1">
+                    <output data-outline-value></output>
                 </label>
                 <?php if ($kind === 'lineup'): ?>
                 <div class="template-captain-mark" data-captain-tools="starter" hidden>
@@ -359,7 +379,7 @@ $samples = [
                             <input class="template-captain-file" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="<?= h(t('sub_captain_mark_upload')) ?>">
                         </div>
                         <label class="template-lineup-control">
-                            <span><?= h(t('sub_captain_mark_scale')) ?> <output id="lineup-sub-captain-scale"><?= (int) $style['subCaptainScale'] ?> %</output></span>
+                            <span><?= h(t('sub_captain_mark_scale')) ?> <output id="lineup-sub-captain-scale"><?= (int) round(max(16, $style['parts']['subName']['size'] * $style['subCaptainScale'] / 100 * 1.04)) ?> px</output></span>
                             <input type="range" name="subCaptainScale" min="50" max="200" step="5" value="<?= (int) $style['subCaptainScale'] ?>">
                         </label>
                         <label class="lineup-check lineup-preview-subs-control">
@@ -369,6 +389,35 @@ $samples = [
                     </section>
                 </div>
                 <?php endif; ?>
+                <details class="template-sponsors">
+                    <summary><?= h(t('sponsor_logos')) ?></summary>
+                    <div class="template-sponsor-tabs" role="group" aria-label="<?= h(t('sponsor_logos')) ?>">
+                        <?php for ($slot = 1; $slot <= 4; $slot++): ?>
+                            <button type="button" class="template-icon-btn" data-sponsor-tab="<?= $slot ?>" aria-pressed="false"><?= h(t('sponsor_slot', ['n' => $slot])) ?></button>
+                        <?php endfor; ?>
+                    </div>
+                    <?php for ($slot = 1; $slot <= 4; $slot++):
+                        $logo = $style['sponsors'][$slot] ?? [];
+                        $height = graphic_frame($format)['height'];
+                    ?>
+                    <div class="template-sponsor-panel" data-sponsor-slot="<?= $slot ?>" data-logo-url="<?= h($logo['url'] ?? '') ?>" hidden>
+                        <input type="hidden" name="sponsor[<?= $slot ?>][x]" value="<?= (int) ($logo['x'] ?? 72 + ($slot - 1) * 210) ?>" data-logo-x>
+                        <input type="hidden" name="sponsor[<?= $slot ?>][y]" value="<?= (int) ($logo['y'] ?? $height - 170) ?>" data-logo-y>
+                        <input type="hidden" name="sponsor[<?= $slot ?>][remove]" value="0" data-logo-remove-value>
+                        <div class="template-sponsor-actions">
+                            <label class="file-pick">
+                                <span class="file-pick-btn"><?= h(t('upload')) ?></span>
+                                <input type="file" name="sponsor_file[<?= $slot ?>]" accept="image/png,image/jpeg,image/webp" aria-label="<?= h(t('sponsor_slot', ['n' => $slot]) . ' · ' . t('upload')) ?>">
+                            </label>
+                            <button type="button" class="template-icon-btn" data-logo-remove><?= h(t('delete')) ?></button>
+                        </div>
+                        <label class="template-lineup-control">
+                            <span><?= h(t('sponsor_width')) ?> <output data-logo-size-output></output></span>
+                            <input type="range" name="sponsor[<?= $slot ?>][size]" min="24" max="480" step="1" value="<?= (int) ($logo['size'] ?? 144) ?>">
+                        </label>
+                    </div>
+                    <?php endfor; ?>
+                </details>
                 <p class="template-slider-caption<?= $hasOwnImage ? '' : ' is-disabled' ?>"><?= h(t('preview_image_size')) ?></p>
                 <label class="template-slider<?= $hasOwnImage ? '' : ' is-disabled' ?>">
                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"></rect><circle cx="9" cy="11" r="1.4" fill="currentColor"></circle><path d="M7 16l3.2-3.2 2.2 2.2L16 11l3 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
@@ -385,7 +434,7 @@ $samples = [
 <?php endforeach; ?>
 </div>
 </div>
-<script src="/js/graphic-text.js?v=18"></script>
+<script src="/js/graphic-text.js?v=21"></script>
 <script>
 function templatePartLabelFits(button) {
     return button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight;
@@ -416,6 +465,8 @@ function fitTemplatePartLabels() {
     });
 }
 
+var templateDrafts = new Map();
+
 function initTemplateForm(form) {
     var canvas = form.querySelector('.template-stage');
     var tools = form.querySelector('.template-tools');
@@ -425,16 +476,32 @@ function initTemplateForm(form) {
     var saved = canvas.getAttribute('data-own-src') || '';
     var defaultSrc = canvas.getAttribute('data-default-src') || '';
     var fontFile = form.querySelector('.template-font-file');
+    var previewFontFace = null;
     var ratioField = form.querySelector('input[name="ratio"]');
     var font = form.querySelector('select[name="font"]');
     var color = form.elements.namedItem('color');
     var outlineColor = form.querySelector('[data-outline-color]');
     var outlineToggle = form.querySelector('[data-outline-toggle]');
+    var outlineWidth = form.querySelector('[data-outline-width]');
+    var outlineWidthRow = outlineWidth.closest('label');
+    var outlineValue = form.querySelector('[data-outline-value]');
+    var customOutlineWidth = 0;
+
+    function syncOutlineWidth() {
+        if (outlineWidthRow.hidden) {
+            return;
+        }
+        var automaticWidth = Math.round(textApi.outlineWidth({}, Number(size.value)));
+        outlineWidth.value = String(customOutlineWidth || automaticWidth);
+        outlineValue.value = outlineWidth.value + ' px';
+    }
 
     function setOutline(on) {
         outlineToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
         outlineToggle.classList.toggle('is-on', on);
         outlineColor.hidden = !on;
+        outlineWidthRow.hidden = !on;
+        syncOutlineWidth();
     }
     var size = form.querySelector('input[name="size"]');
     var xField = form.querySelector('input[name="x"]');
@@ -451,13 +518,69 @@ function initTemplateForm(form) {
     var stylePartField = form.querySelector('input[name="style_part"]');
     var goalPartField = form.querySelector('input[name="goal_part"]');
     var kind = canvas.getAttribute('data-kind') || '';
+    function loadFormat(ratio, reset) {
+        var currentKey = kind + ':' + ratioField.value;
+        var nextKey = kind + ':' + ratio;
+        var oldCard = form.closest('.template-card');
+
+        function replaceCard(nextForm) {
+            if (reset) {
+                if (previewFontFace) {
+                    document.fonts.delete(previewFontFace);
+                }
+                if (previewUrl) {
+                    URL.revokeObjectURL(previewUrl);
+                }
+                sponsors.forEach(function (logo) {
+                    if (logo.objectUrl) {
+                        URL.revokeObjectURL(logo.objectUrl);
+                    }
+                });
+                window.mcmTemplateLeave = window.mcmTemplateLeave.filter(function (entry) { return entry.form !== form; });
+            } else {
+                templateDrafts.set(currentKey, form);
+            }
+            oldCard.replaceWith(nextForm.closest('.template-card'));
+            fitTemplatePartLabels();
+        }
+
+        var cached = !reset && templateDrafts.get(nextKey);
+        if (cached) {
+            templateDrafts.delete(nextKey);
+            replaceCard(cached);
+            window.mcmTemplateLeave.find(function (entry) { return entry.form === cached; }).redraw();
+            return Promise.resolve();
+        }
+
+        var params = new URLSearchParams({ kind: kind, format: ratio });
+        return fetch('/templates.php?' + params, { cache: 'no-store', credentials: 'same-origin' })
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error('template request failed');
+                }
+                return response.text();
+            }).then(function (html) {
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                var next = doc.querySelector('canvas[data-kind="' + kind + '"]');
+                var nextForm = next && next.closest('.template-style');
+                if (!nextForm || nextForm.elements.namedItem('ratio').value !== ratio) {
+                    throw new Error('template format missing');
+                }
+                formatSelect.disabled = false;
+                replaceCard(nextForm);
+                initTemplateForm(nextForm);
+                fitTemplatePartLabels();
+            });
+    }
+
     var resetButton = form.querySelector('[data-reset-template]');
     resetButton.addEventListener('click', function () {
         var i18n = window.MCM_I18N || {};
-        window.mcmConfirmChoice(resetButton.dataset.confirm, i18n.cancel, resetButton.textContent.trim(), function () {}, function () {
+        window.mcmConfirmChoice(resetButton.dataset.confirm, i18n.cancel, resetButton.textContent.trim(), null, function () {
             var data = new FormData();
             data.append('csrf', form.elements.namedItem('csrf').value);
             data.append('kind', kind);
+            data.append('ratio', ratioField.value);
             data.append('action', 'reset_template');
             window.mcmSaveProgress(resetButton, 0.08);
             fetch('/templates.php', {
@@ -469,24 +592,7 @@ function initTemplateForm(form) {
                 if (!body.ok) {
                     throw new Error('reset failed');
                 }
-                return fetch('/templates.php', { cache: 'no-store', credentials: 'same-origin' });
-            }).then(function (response) {
-                return response.text();
-            }).then(function (html) {
-                var doc = new DOMParser().parseFromString(html, 'text/html');
-                var next = Array.from(doc.querySelectorAll('.template-style')).find(function (candidate) {
-                    return candidate.elements.namedItem('kind').value === kind;
-                });
-                if (!next) {
-                    throw new Error('form missing');
-                }
-                if (previewUrl) {
-                    URL.revokeObjectURL(previewUrl);
-                }
-                window.mcmTemplateLeave = window.mcmTemplateLeave.filter(function (entry) { return entry.form !== form; });
-                form.replaceWith(next);
-                initTemplateForm(next);
-                fitTemplatePartLabels();
+                return loadFormat(ratioField.value, true);
             }).catch(function () {
                 window.mcmSaveResult(resetButton, false);
             });
@@ -556,6 +662,10 @@ function initTemplateForm(form) {
             }
             parts.push(el.name + '=' + el.value);
         });
+        sponsors.forEach(function (logo) {
+            var file = logo.file.files[0];
+            parts.push(file ? file.name + ':' + file.lastModified + ':' + file.size : '');
+        });
         parts.push('preview=' + (previewUrl ? '1' : '0'));
         parts.push('fontfile=' + (fontFile && fontFile.files && fontFile.files.length ? '1' : '0'));
         return parts.join('\n');
@@ -568,6 +678,9 @@ function initTemplateForm(form) {
     window.mcmTemplateLeave = window.mcmTemplateLeave || [];
     window.mcmTemplateLeave.push({
         form: form,
+        redraw: function () {
+            loadPreviewFonts().then(draw);
+        },
         dirty: function () {
             return templateSnapshot() !== baseline;
         },
@@ -585,6 +698,11 @@ function initTemplateForm(form) {
             canvas.removeAttribute('data-default-src');
             setTestState(true);
         }
+        sponsors.forEach(function (logo) {
+            logo.file.value = '';
+            logo.panel.dataset.logoUrl = logo.image ? logo.image.src : '';
+            logo.removeValue.value = '0';
+        });
         baseline = templateSnapshot();
         touched = false;
     });
@@ -670,6 +788,100 @@ function initTemplateForm(form) {
     var drag = null;
     var pinch = null;
     var textApi = window.mcmGraphicText;
+    var sponsorPanel = form.querySelector('.template-sponsors');
+    var selectedSponsor = null;
+    var sponsors = Array.from(form.querySelectorAll('[data-sponsor-slot]')).map(function (panel) {
+        return {
+            panel: panel,
+            tab: form.querySelector('[data-sponsor-tab="' + panel.dataset.sponsorSlot + '"]'),
+            file: panel.querySelector('input[type="file"]'),
+            x: panel.querySelector('[data-logo-x]'),
+            y: panel.querySelector('[data-logo-y]'),
+            size: panel.querySelector('input[type="range"]'),
+            remove: panel.querySelector('[data-logo-remove]'),
+            removeValue: panel.querySelector('[data-logo-remove-value]'),
+            output: panel.querySelector('[data-logo-size-output]'),
+            image: null,
+            objectUrl: '',
+            bounds: null
+        };
+    });
+
+    function selectSponsor(logo) {
+        selectedSponsor = logo;
+        if (logo) {
+            clearPartSelection();
+            sponsorPanel.open = true;
+        }
+        sponsors.forEach(function (item) {
+            var active = item === logo;
+            item.panel.hidden = !active;
+            item.tab.classList.toggle('is-on', active);
+            item.tab.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function drawSponsorPreview() {
+        sponsors.forEach(function (logo) {
+            logo.output.value = logo.size.value + ' px';
+            logo.bounds = textApi.drawSponsor(ctx, logo.image, {
+                x: logo.x.value,
+                y: logo.y.value,
+                size: logo.size.value
+            });
+        });
+        if (selectedSponsor && selectedSponsor.bounds) {
+            var box = selectedSponsor.bounds;
+            ctx.strokeStyle = '#f5c400';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([12, 8]);
+            ctx.strokeRect(box.x, box.y, box.width, box.height);
+            ctx.setLineDash([]);
+        }
+    }
+
+    function setSponsorImage(logo, url) {
+        logo.image = url ? new Image() : null;
+        logo.size.disabled = !logo.image;
+        logo.remove.hidden = !logo.image;
+        logo.tab.classList.toggle('has-logo', !!logo.image);
+        if (logo.image) {
+            logo.image.onload = draw;
+            logo.image.src = url;
+        }
+    }
+
+    sponsors.forEach(function (logo) {
+        setSponsorImage(logo, logo.panel.dataset.logoUrl);
+        logo.tab.addEventListener('click', function () {
+            selectSponsor(logo);
+            draw();
+        });
+        logo.file.addEventListener('change', function () {
+            if (!logo.file.files.length) {
+                return;
+            }
+            if (logo.objectUrl) {
+                URL.revokeObjectURL(logo.objectUrl);
+            }
+            logo.objectUrl = URL.createObjectURL(logo.file.files[0]);
+            logo.removeValue.value = '0';
+            setSponsorImage(logo, logo.objectUrl);
+            markTouched();
+            draw();
+        });
+        logo.remove.addEventListener('click', function () {
+            if (logo.objectUrl) {
+                URL.revokeObjectURL(logo.objectUrl);
+                logo.objectUrl = '';
+            }
+            logo.file.value = '';
+            logo.removeValue.value = logo.panel.dataset.logoUrl ? '1' : '0';
+            setSponsorImage(logo, '');
+            markTouched();
+            draw();
+        });
+    });
 
     function partField(part, name) {
         return form.querySelector('input[name="part[' + part + '][' + name + ']"]');
@@ -687,6 +899,7 @@ function initTemplateForm(form) {
             align: partField(part, 'align') ? partField(part, 'align').value : 'left',
             color: partField(part, 'color') ? partField(part, 'color').value : color.value,
             outlineColor: partField(part, 'outlineColor') ? partField(part, 'outlineColor').value : '',
+            outlineWidth: Number(partField(part, 'outlineWidth')?.value) || 0,
             size: partField(part, 'size') ? Number(partField(part, 'size').value) : Number(size.value),
             x: partField(part, 'x') ? Number(partField(part, 'x').value) : Number(xField.value),
             y: partField(part, 'y') ? Number(partField(part, 'y').value) : Number(yField.value)
@@ -700,6 +913,7 @@ function initTemplateForm(form) {
         partField(part, 'font').value = font.value;
         partField(part, 'color').value = color.value;
         partField(part, 'outlineColor').value = outlineColor.hidden ? '' : outlineColor.value;
+        partField(part, 'outlineWidth').value = customOutlineWidth;
         partField(part, 'size').value = size.value;
         partField(part, 'bold').value = boldField.value;
         partField(part, 'italic').value = italicField.value;
@@ -712,7 +926,9 @@ function initTemplateForm(form) {
 
     function loadPartToToolbar(part) {
         var style = readPart(part);
+        selectSponsor(null);
         selectedPart = part;
+        size.disabled = false;
         if (stylePartField) {
             stylePartField.value = part;
         }
@@ -735,9 +951,10 @@ function initTemplateForm(form) {
         font.value = style.fontKey;
         color.value = style.color;
         outlineColor.value = style.outlineColor || '#000000';
-        setOutline(!!style.outlineColor);
-        size.max = part === 'title' ? size.dataset.titleMax : '200';
+        size.max = textSizeMax(part);
         size.value = String(style.size);
+        customOutlineWidth = style.outlineWidth;
+        setOutline(!!style.outlineColor);
         boldField.value = style.bold ? '1' : '0';
         italicField.value = style.italic ? '1' : '0';
         underlineField.value = style.underline ? '1' : '0';
@@ -807,6 +1024,8 @@ function initTemplateForm(form) {
         }
         writeToolbarToPart(selectedPart);
         selectedPart = '';
+        size.disabled = true;
+        outlineWidthRow.hidden = true;
         form.querySelectorAll('[data-part]').forEach(function (button) {
             button.classList.remove('is-on');
             button.setAttribute('aria-pressed', 'false');
@@ -917,6 +1136,7 @@ function initTemplateForm(form) {
         var data = new FormData();
         data.append('csrf', form.querySelector('input[name="csrf"]').value);
         data.append('kind', form.querySelector('input[name="kind"]').value);
+        data.append('ratio', ratioField.value);
         data.append('action', 'clear_test');
         fetch('/templates.php', {
             method: 'POST',
@@ -1037,6 +1257,7 @@ function initTemplateForm(form) {
     }
 
     function draw() {
+        syncOutlineWidth();
         var spot = textPlace();
         canvas.hidden = false;
         canvas.width = spot.width;
@@ -1059,7 +1280,7 @@ function initTemplateForm(form) {
                         return;
                     }
                     var style = readPart(part);
-                    var paintSize = Math.max(16, Math.min(style.size || 108, part === 'title' ? Number(size.dataset.titleMax) : 200)) * scaleText;
+                    var paintSize = Math.max(16, Math.min(style.size || 108, textSizeMax(part))) * scaleText;
                     var line = scorePartLine(part);
                     if (part === 'title') {
                         var drawnTitle = textApi.drawTitle
@@ -1128,6 +1349,9 @@ function initTemplateForm(form) {
                 var customNumberMark = hashMode === 'custom' ? numberMark : null;
                 var withHash = hashMode === '1' || (hashMode === 'custom' && !(customNumberMark && customNumberMark.complete && customNumberMark.naturalWidth > 0));
                 var differentSubs = !!(subsBox && subsBox.checked);
+                var captainPixels = Math.round(Math.max(16, partSize('subName', 48) * lineupSubCaptainScale() * 1.04)) + ' px';
+                form.querySelector('#lineup-sub-captain-scale').value = captainPixels;
+                form.elements.namedItem('subCaptainScale').setAttribute('aria-valuetext', captainPixels);
                 var starterSpacing = lineupSpacing(false);
                 var subSpacing = lineupSpacing(true);
                 var starterOffset = lineupNumberOffset(false);
@@ -1247,9 +1471,28 @@ function initTemplateForm(form) {
                             if (benchStyle) {
                                 textApi.drawLineupAttachedCaptain(ctx, drawnName, nameY + row, nameStyle, captainSize, mark);
                             } else {
-                                var drawnCaptain = textApi.drawCaptain(ctx, captainStyle.x, captainY + row, captainStyle, captainSize, mark);
+                                var captainX = textApi.captainDrawX(ctx, {
+                                    name: line,
+                                    nameStyle: nameStyle,
+                                    nameSize: nameSize,
+                                    nameX: drawnName.x,
+                                    captainX: captainStyle.x,
+                                    sampleName: lines[0],
+                                    showNumbers: showNumbers,
+                                    number: numbers[index],
+                                    numberStyle: numberStyle,
+                                    numberSize: numberSize,
+                                    numberX: numberX,
+                                    sampleNumber: '1',
+                                    withHash: withHash,
+                                    numberMark: customNumberMark,
+                                    numberColumnWidth: numberColumn
+                                });
+                                var markSize = Math.max(16, captainSize * 1.04);
+                                captainX = Math.max(0, Math.min(canvas.width - markSize, captainX));
+                                var drawnCaptain = textApi.drawCaptain(ctx, captainX, captainY + row, captainStyle, captainSize, mark);
                                 captainBoxDrawn = {
-                                    x: captainStyle.x - 18,
+                                    x: captainX - 18,
                                     y: captainY + row - 18,
                                     width: drawnCaptain.width + 36,
                                     height: drawnCaptain.height + 36
@@ -1328,6 +1571,7 @@ function initTemplateForm(form) {
                 ctx.setLineDash([]);
             }
             textBox = selectedBox || null;
+            drawSponsorPreview();
             return;
         }
         var style = currentStyle();
@@ -1419,10 +1663,20 @@ function initTemplateForm(form) {
             return;
         }
         var point = framePoint(event);
+        var sponsor = sponsors.slice().reverse().find(function (logo) {
+            return boxHit(logo.bounds, point);
+        });
+        if (sponsor) {
+            selectSponsor(sponsor);
+            drag = { mode: 'sponsor', logo: sponsor, x: event.clientX, y: event.clientY, textX: Number(sponsor.x.value), textY: Number(sponsor.y.value) };
+            draw();
+            return;
+        }
+        selectSponsor(null);
         var hit = hitPart(point);
         if (usesParts && hit !== '') {
             loadPartToToolbar(hit);
-        } else if (usesParts && kind !== 'lineup') {
+        } else if (usesParts) {
             clearPartSelection();
         }
         var spot = usesParts && selectedPart ? readPart(selectedPart) : textPlace();
@@ -1439,9 +1693,7 @@ function initTemplateForm(form) {
             imageX: imageX,
             imageY: imageY
         };
-        if (kind === 'lineup') {
-            draw();
-        }
+        draw();
     });
     canvas.addEventListener('pointermove', function (event) {
         if (!pointers[event.pointerId]) {
@@ -1465,7 +1717,12 @@ function initTemplateForm(form) {
         var box = frameBox();
         var moveX = (event.clientX - drag.x) / rect.width * box[0];
         var moveY = (event.clientY - drag.y) / rect.height * box[1];
-        if (drag.mode === 'text') {
+        if (drag.mode === 'sponsor') {
+            var logo = drag.logo;
+            logo.x.value = String(Math.round(Math.max(0, Math.min(box[0] - logo.bounds.width, drag.textX + moveX))));
+            logo.y.value = String(Math.round(Math.max(0, Math.min(box[1] - logo.bounds.height, drag.textY + moveY))));
+            markTouched();
+        } else if (drag.mode === 'text') {
             if (drag.part === 'subName') {
                 markTouched();
             }
@@ -1524,10 +1781,17 @@ function initTemplateForm(form) {
         });
     }
 
+    function textSizeMax(part) {
+        if (part === 'title') {
+            return Number(size.dataset.titleMax);
+        }
+        return part === 'score' ? Number(size.dataset.scoreMax) : 200;
+    }
+
     function partSize(part, fallback) {
         var field = partField(part, 'size');
         var value = field ? Number(field.value) : fallback;
-        return Math.max(16, Math.min(value || fallback, part === 'title' ? Number(size.dataset.titleMax) : 200));
+        return Math.max(16, Math.min(value || fallback, textSizeMax(part)));
     }
 
     function lineupIsInline(subs) {
@@ -1629,21 +1893,6 @@ function initTemplateForm(form) {
         }
     }
 
-    function setPartPlace(part, x, y) {
-        var xPart = partField(part, 'x');
-        var yPart = partField(part, 'y');
-        var alignPart = partField(part, 'align');
-        if (xPart) {
-            xPart.value = String(Math.round(x));
-        }
-        if (yPart) {
-            yPart.value = String(Math.round(y));
-        }
-        if (alignPart) {
-            alignPart.value = 'left';
-        }
-    }
-
     function centeredStart(frameHeight, blockHeight) {
         var y = Math.round((frameHeight - blockHeight) / 2);
         if (y < 8) {
@@ -1655,110 +1904,22 @@ function initTemplateForm(form) {
         return y;
     }
 
-    function resetTextForFormat() {
-        var box = frameBox();
-        var left = Math.max(24, Math.round(box[0] * 0.06));
-        alignField.value = 'left';
-        if (scoreParts) {
-            var sizes = styleParts.map(function (part) {
-                return partSize(part, 108);
-            });
-            var blockParts = styleParts.filter(function (part) {
-                return !((kind === 'pause' || kind === 'final') && part === 'minute');
-            });
-            var block = 0;
-            blockParts.forEach(function (part, index) {
-                var sizeValue = partSize(part, 108);
-                block += index === blockParts.length - 1 ? sizeValue : sizeValue * 1.2;
-            });
-            var y = centeredStart(box[1], block);
-            styleParts.forEach(function (part, index) {
-                if (part === 'title') {
-                    setPartPlace(part, Math.round(box[0] / 2), 56);
-                    var titleAlign = partField('title', 'align');
-                    if (titleAlign) {
-                        titleAlign.value = 'center';
-                    }
-                    return;
-                }
-                if ((kind === 'pause' || kind === 'final') && part === 'minute') {
-                    setPartPlace(part, left, y - Math.round(partSize('scorer', 108) * 1.2));
-                    return;
-                }
-                if ((kind === 'pause' || kind === 'final') && part === 'scorer') {
-                    setPartPlace(part, left + Math.round(partSize('minute', 108) * 2.4), y);
-                    y += Math.round(sizes[index] * 1.2);
-                    return;
-                }
-                setPartPlace(part, left, y);
-                y += Math.round(sizes[index] * 1.2);
-            });
-        } else if (kind === 'lineup') {
-            subInlineEnd.value = String(box[0] - 24);
-            var showNumbers = !!(numberBox && numberBox.checked);
-            var differentSubs = !!(subsBox && subsBox.checked);
-            var nameSize = partSize('name', 108);
-            var numberSize = partSize('number', nameSize);
-            var captainSize = partSize('captain', nameSize);
-            var subNameSize = partSize('subName', nameSize);
-            var subNumberSize = partSize('subNumber', numberSize);
-            var gap = textApi.lineupRowStep(nameSize, numberSize, captainSize, showNumbers, lineupSpacing(false));
-            var subGap = textApi.lineupRowStep(subNameSize, subNumberSize, subNameSize * lineupSubCaptainScale(), lineupNumbers(true), lineupSpacing(true));
-            var nameX = showNumbers ? left + Math.round(nameSize * 1.7) : left;
-            var captainX = left + Math.round(nameSize * 8.2);
-            var subNameX = lineupNumbers(true) ? left + Math.round(subNameSize * 1.7) : left;
-            var startY;
-            var subY;
-            if (differentSubs) {
-                var starterBlock = Math.max(nameSize, (Math.max(lines.length, 1) - 1) * gap + nameSize);
-                var subBlock = Math.max(subNameSize, (Math.max(subLines.length, 1) - 1) * subGap + subNameSize);
-                startY = centeredStart(box[1], starterBlock + gap + subBlock);
-                subY = Math.round(startY + liveStarterCount * gap);
-            } else {
-                var previewSubs = previewSharedSubs();
-                var rows = Math.max(1, lines.length + (previewSubs ? subLines.length : 0));
-                startY = centeredStart(box[1], (rows - 1) * gap + nameSize);
-                subY = Math.round(startY + lines.length * gap);
-            }
-            setPartPlace('title', Math.round(box[0] / 2), 56);
-            var titleAlign = partField('title', 'align');
-            if (titleAlign) {
-                titleAlign.value = 'center';
-            }
-            setPartPlace('number', left, startY);
-            setPartPlace('name', nameX, startY);
-            setPartPlace('captain', captainX, startY);
-            setPartPlace('subNumber', left, subY);
-            setPartPlace('subName', subNameX, subY);
-        } else {
-            var chosen = Math.max(16, Math.min(Number(size.value) || 108, 200));
-            xField.value = String(left);
-            yField.value = String(centeredStart(box[1], Math.max(chosen, lines.length * chosen * 1.15)));
+    formatSelect.addEventListener('change', function () {
+        var nextRatio = formatSelect.value;
+        if (nextRatio === ratioField.value) {
+            return;
         }
-        if (usesParts && selectedPart) {
-            loadPartToToolbar(selectedPart);
-        } else if (usesParts) {
-            var lead = scoreParts ? 'score' : 'name';
-            if (partField(lead, 'x')) {
-                xField.value = partField(lead, 'x').value;
-                yField.value = partField(lead, 'y').value;
-            }
+        formatSelect.value = ratioField.value;
+        if (resetButton.disabled || form.querySelector('button[type="submit"].is-saving')) {
+            return;
         }
-    }
-
-    if (formatSelect) {
-        formatSelect.addEventListener('change', function () {
-            var nextRatio = formatSelect.value || '9:16';
-            if (nextRatio === ratioField.value) {
-                return;
-            }
-            ratioField.value = nextRatio;
-            resetTextForFormat();
-            imageX = null;
-            imageY = null;
-            draw();
+        formatSelect.disabled = true;
+        loadFormat(nextRatio).catch(function () {
+            window.mcmSaveResult(form.querySelector('button[type="submit"]'), false);
+        }).finally(function () {
+            formatSelect.disabled = false;
         });
-    }
+    });
 
     form.querySelectorAll('[data-flag]').forEach(function (button) {
         button.addEventListener('click', function () {
@@ -1780,6 +1941,10 @@ function initTemplateForm(form) {
         setOutline(outlineColor.hidden);
         markTouched();
         draw();
+    });
+
+    outlineWidth.addEventListener('input', function () {
+        customOutlineWidth = Number(outlineWidth.value);
     });
 
     form.querySelectorAll('[data-align]').forEach(function (button) {
@@ -1863,6 +2028,7 @@ function initTemplateForm(form) {
             var data = new FormData();
             data.append('csrf', form.elements.namedItem('csrf').value);
             data.append('kind', 'lineup');
+            data.append('ratio', ratioField.value);
             data.append('action', (file ? 'save_' : 'clear_') + actionSuffix);
             if (file) {
                 data.append('captain_mark', file);
@@ -1921,6 +2087,10 @@ function initTemplateForm(form) {
             var url = URL.createObjectURL(chosen);
             var face = new FontFace(customFamily, 'url("' + url + '")');
             face.load().then(function (loaded) {
+                if (previewFontFace) {
+                    document.fonts.delete(previewFontFace);
+                }
+                previewFontFace = loaded;
                 document.fonts.add(loaded);
                 var option = font.querySelector('option[value="custom"]');
                 if (!option) {
@@ -1933,6 +2103,8 @@ function initTemplateForm(form) {
                 syncSelectedPart();
                 draw();
             }).catch(function () {
+            }).finally(function () {
+                URL.revokeObjectURL(url);
             });
         });
     }
@@ -1960,7 +2132,6 @@ function initTemplateForm(form) {
             previewSubsBox.checked = true;
         }
         if (event.target.name === 'subCaptainScale') {
-            form.querySelector('#lineup-sub-captain-scale').value = event.target.value + ' %';
             previewSubsBox.checked = true;
             if (selectedPart.indexOf('sub') !== 0) {
                 loadPartToToolbar('subName');
@@ -2048,6 +2219,7 @@ function initTemplateForm(form) {
                 var data = new FormData();
                 data.append('csrf', form.querySelector('input[name="csrf"]').value);
                 data.append('kind', 'lineup');
+                data.append('ratio', ratioField.value);
                 data.append('action', 'clear_number_mark');
                 fetch('/templates.php', {
                     method: 'POST',
@@ -2079,6 +2251,7 @@ function initTemplateForm(form) {
             var data = new FormData();
             data.append('csrf', form.querySelector('input[name="csrf"]').value);
             data.append('kind', 'lineup');
+            data.append('ratio', ratioField.value);
             data.append('action', 'save_number_mark');
             data.append('number_mark', chosen);
             fetch('/templates.php', {
@@ -2102,9 +2275,10 @@ function initTemplateForm(form) {
         });
     }
 
-    var initialOutline = readPart(selectedPart).outlineColor;
-    outlineColor.value = initialOutline || '#000000';
-    setOutline(!!initialOutline);
+    var initialStyle = readPart(selectedPart);
+    customOutlineWidth = initialStyle.outlineWidth;
+    outlineColor.value = initialStyle.outlineColor || '#000000';
+    setOutline(!!initialStyle.outlineColor);
     setTestState(!!saved);
     if (kind === 'lineup' && subsBox && subsBox.checked) {
         var storedSubY = Number(partField('subName', 'y') && partField('subName', 'y').value) || 0;
@@ -2151,9 +2325,15 @@ if (document.fonts && document.fonts.ready) {
 var templateBack = document.querySelector('.templates-page .text-back');
 if (templateBack) {
     templateBack.addEventListener('click', function (event) {
+        if (templateBack.getAttribute('aria-busy') === 'true') {
+            event.preventDefault();
+            return;
+        }
         var dirty = (window.mcmTemplateLeave || []).filter(function (entry) {
             return entry.dirty();
         });
+        // Persist hidden format drafts first so the visible format is saved last.
+        dirty.sort(function (a, b) { return Number(a.form.isConnected) - Number(b.form.isConnected); });
         if (!dirty.length) {
             return;
         }
@@ -2166,32 +2346,56 @@ if (templateBack) {
             function () {
                 window.location.href = templateBack.getAttribute('href') || '/';
             },
-            function () {
-                function saveNext(index) {
-                    if (index >= dirty.length) {
-                        window.location.href = templateBack.getAttribute('href') || '/';
-                        return;
-                    }
-                    dirty[index].sync();
-                    var data = new FormData(dirty[index].form);
-                    fetch('/templates.php', {
-                        method: 'POST',
-                        body: data,
-                        credentials: 'same-origin',
-                        headers: { 'X-Requested-With': 'fetch' }
-                    }).then(function (response) {
-                        return response.json().catch(function () {
-                            return {};
-                        }).then(function (body) {
-                            if (!response.ok || !body.ok) {
-                                throw new Error('save failed');
-                            }
-                            saveNext(index + 1);
-                        });
-                    }).catch(function () {
-                    });
+            async function () {
+                var errors = [];
+                var href = templateBack.href;
+                var feedback = document.getElementById('template-batch-error');
+                if (!feedback) {
+                    feedback = document.createElement('p');
+                    feedback.id = 'template-batch-error';
+                    feedback.className = 'form-error';
+                    feedback.setAttribute('role', 'alert');
+                    document.querySelector('.template-grid').before(feedback);
                 }
-                saveNext(0);
+                feedback.hidden = true;
+                templateBack.setAttribute('aria-busy', 'true');
+                var cards = Array.from(document.querySelectorAll('.template-card'));
+                cards.forEach(function (card) { card.inert = true; });
+                for (var entry of dirty) {
+                    var pendingForm = entry.form;
+                    var submit = pendingForm.querySelector('button[type="submit"]');
+                    try {
+                        entry.sync();
+                        var data = new FormData(pendingForm);
+                        window.mcmSaveProgress(submit, 0.08);
+                        var response = await fetch('/templates.php', {
+                            method: 'POST',
+                            body: data,
+                            credentials: 'same-origin',
+                            headers: { 'X-Requested-With': 'fetch' }
+                        });
+                        var body = await response.json();
+                        if (!response.ok || !body.ok) {
+                            throw new Error(body.error || i18n.not_saved);
+                        }
+                        pendingForm.dispatchEvent(new CustomEvent('mcm-saved'));
+                        window.mcmSaveResult(submit, true);
+                    } catch (error) {
+                        var title = pendingForm.closest('.template-card').querySelector('h2').textContent.trim();
+                        var ratio = pendingForm.elements.namedItem('ratio').value;
+                        errors.push(title + ' (' + ratio + ') · ' + (error.message || i18n.not_saved));
+                        window.mcmSaveResult(submit, false);
+                    }
+                }
+                templateBack.removeAttribute('aria-busy');
+                if (errors.length) {
+                    cards.forEach(function (card) { card.inert = false; });
+                    feedback.textContent = errors.join(' / ');
+                    feedback.hidden = false;
+                    feedback.scrollIntoView({ block: 'nearest' });
+                } else {
+                    window.location.href = href;
+                }
             },
             { save: true }
         );

@@ -7,6 +7,7 @@ data/*.sqlite
 data/schedule-*.json
 data/camera-live.json
 data/gallery-feed-cache.json
+data/api-fallback/
 data/schema-v1.ok
 data/luts/
 vps/.env

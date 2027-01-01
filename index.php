@@ -21,6 +21,7 @@ $editId = 0;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $editId = (int) ($_POST['match_id'] ?? 0);
     $action = (string) ($_POST['action'] ?? 'save');
+    $deleteJson = $action === 'delete' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
     $existing = null;
     if ($editId > 0) {
         $lookup = db()->prepare(
@@ -44,12 +45,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($existing === null) {
             $error = t('match_delete_denied');
         } else {
-            $dropPhotos = db()->prepare('DELETE FROM mcm_photos WHERE match_id = :id');
-            $dropPhotos->execute(['id' => $editId]);
-            $drop = db()->prepare('DELETE FROM mcm_matches WHERE id = :id');
-            $drop->execute(['id' => $editId]);
-            header('Location: /', true, 302);
-            exit;
+            $pdo = db();
+            try {
+                $pdo->beginTransaction();
+                $dropPhotos = $pdo->prepare('DELETE FROM mcm_photos WHERE match_id = :id');
+                $dropPhotos->execute(['id' => $editId]);
+                $drop = $pdo->prepare('DELETE FROM mcm_matches WHERE id = :id');
+                $drop->execute(['id' => $editId]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $error = t('match_delete_failed');
+            }
+            if ($error === '' && !$deleteJson) {
+                header('Location: /', true, 302);
+                exit;
+            }
         }
     } elseif ($error === '') {
         $home = trim((string) ($_POST['home'] ?? ''));
@@ -108,6 +121,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: /?saved=match', true, 302);
             exit;
         }
+    }
+    if ($deleteJson) {
+        header('Content-Type: application/json; charset=utf-8');
+        if ($error !== '') {
+            http_response_code(400);
+        }
+        echo json_encode($error === '' ? ['ok' => true] : ['ok' => false, 'error' => $error]);
+        exit;
     }
 }
 
@@ -493,7 +514,7 @@ window.MCM_CSRF = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.MCM_PHOTO_SAVED = <?= json_encode((string) ((int) ($_GET['saved'] ?? 0) ?: ''), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (string) $user['club'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 </script>
-<script src="/js/home.js?v=104"></script>
+<script src="/js/home.js?v=105"></script>
 <script src="/js/when.js?v=9"></script>
 <script>
 (function () {
@@ -1088,28 +1109,43 @@ window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (st
         return left.trim().toLocaleLowerCase('de') === right.trim().toLocaleLowerCase('de');
     }
 
+    var deletingMatch = false;
+    var deleteError = <?= script_json(t('match_delete_failed')) ?>;
     form.addEventListener('submit', function (event) {
+        if (deletingMatch) {
+            event.preventDefault();
+            return;
+        }
         if (event.submitter && event.submitter.id === 'delete-match') {
-            if (form.dataset.deleteConfirmed === '1') {
-                form.dataset.deleteConfirmed = '';
-                return;
-            }
             event.preventDefault();
             window.mcmConfirmDelete(i18n.confirm_delete_match || 'Möchtest du dieses Spiel wirklich löschen?', function () {
-                form.dataset.deleteConfirmed = '1';
-                var actionField = form.querySelector('input[name="action"]');
-                if (!actionField) {
-                    actionField = document.createElement('input');
-                    actionField.type = 'hidden';
-                    actionField.name = 'action';
-                    form.appendChild(actionField);
-                }
-                actionField.value = 'delete';
-                if (typeof form.requestSubmit === 'function') {
-                    form.requestSubmit(event.submitter);
-                } else {
-                    form.submit();
-                }
+                var data = new FormData(form);
+                var note = document.getElementById('match-error');
+                data.set('action', 'delete');
+                deletingMatch = true;
+                saveButton.disabled = true;
+                note.hidden = true;
+                var message = deleteError;
+                window.mcmSaveProgress(deleteButton, 0.08);
+                fetch(form.getAttribute('action') || window.location.href, {
+                    method: 'POST',
+                    body: data,
+                    headers: { 'X-Requested-With': 'fetch' }
+                }).then(async function (response) {
+                    var result = await response.json().catch(function () { return {}; });
+                    if (!response.ok || !result.ok) {
+                        message = result.error || deleteError;
+                        throw new Error(message);
+                    }
+                    window.mcmSaveResult(deleteButton, true, true);
+                    window.setTimeout(function () { window.location.href = '/'; }, 1200);
+                }).catch(function () {
+                    window.mcmSaveResult(deleteButton, false);
+                    note.textContent = message;
+                    note.hidden = false;
+                    deletingMatch = false;
+                    saveButton.disabled = false;
+                });
             });
             return;
         }

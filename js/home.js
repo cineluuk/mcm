@@ -411,11 +411,13 @@
     }
 
     function placeLive() {
-        var mobile = window.matchMedia('(max-width: 1100px)').matches;
+        if (window.matchMedia('(max-width: 1100px)').matches) {
+            calendar.querySelectorAll('.match .live[style]').forEach(function (live) {
+                live.style.removeProperty('top');
+            });
+            return;
+        }
         calendar.querySelectorAll('.match .live').forEach(function (live) {
-            if (mobile && (live.hidden || mobileCompact)) {
-                return;
-            }
             var match = live.parentElement;
             var names = match ? match.querySelectorAll('.fixture .side span') : [];
             if (!match || !names.length) {
@@ -436,7 +438,7 @@
             var liveBounds = visualTextBounds(liveText);
             var borderTop = (parseFloat(window.getComputedStyle(match).borderTopWidth) || 0) * scale;
             var gapTop = matchRect.top + borderTop;
-            var targetCenter = (gapTop + nameTop) / 2 + (mobile ? 2 * scale : 0);
+            var targetCenter = (gapTop + nameTop) / 2;
             var liveCenter = (liveBounds.top + liveBounds.bottom) / 2;
             live.style.top = (live.offsetTop + (targetCenter - liveCenter) / scale) + 'px';
             live.hidden = hidden;

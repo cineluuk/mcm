@@ -34,22 +34,12 @@ $club = club_slug((string) $user['club']);
 $images = photos_for_match($id, (string) $match['kickoff_at'], $user);
 $photo = selected_processed_photo($images);
 $pageUrl = '/score.php?id=' . $id . '&kind=' . rawurlencode($kind);
-$outputSize = graphic_output_size($club, $kind);
-$sides = preg_split('/\s+[–—-]\s+/u', (string) $match['title'], 2) ?: [];
-$homeClub = trim((string) ($sides[0] ?? ''));
-$awayClub = trim((string) ($sides[1] ?? ''));
-$ownRef = club_ref((string) $user['club']);
-$ownSide = ($awayClub !== '' && club_ref($awayClub) === $ownRef) ? 'away' : 'home';
-$ownPlayers = club_players((string) $user['club']);
-$homePlayers = $homeClub === ''
-    ? ($ownSide === 'home' ? $ownPlayers : [])
-    : (club_ref($homeClub) === $ownRef ? $ownPlayers : club_players($homeClub, false));
-$awayPlayers = $awayClub === ''
-    ? ($ownSide === 'away' ? $ownPlayers : [])
-    : (club_ref($awayClub) === $ownRef ? $ownPlayers : club_players($awayClub, false));
+$format = graphic_active_format($club, $kind);
+$storageSlug = graphic_format_storage_slug($club, $kind, $format);
+$outputSize = graphic_output_size($club, $kind, $format);
 
 page_start($graphic['title'], false, true);
-echo graphic_font_face_css($club, $kind);
+echo graphic_font_face_css($storageSlug, $kind);
 ?>
 <div class="graphic-page">
 <a class="text-back" href="<?= h($photo === null ? '/' : $pageUrl) ?>" aria-label="<?= h(t('back')) ?>">
@@ -59,7 +49,20 @@ echo graphic_font_face_css($club, $kind);
 <?php render_brand_head($user, false); ?>
 <?php if ($photo === null): ?>
     <?php render_processed_gallery($images, $pageUrl, (string) $match['title']); ?>
-<?php else: ?>
+<?php else:
+    $sides = preg_split('/\s+[–—-]\s+/u', (string) $match['title'], 2) ?: [];
+    $homeClub = trim((string) ($sides[0] ?? ''));
+    $awayClub = trim((string) ($sides[1] ?? ''));
+    $ownRef = club_ref((string) $user['club']);
+    $ownSide = ($awayClub !== '' && club_ref($awayClub) === $ownRef) ? 'away' : 'home';
+    $ownPlayers = club_players((string) $user['club']);
+    $homePlayers = $homeClub === ''
+        ? ($ownSide === 'home' ? $ownPlayers : [])
+        : (club_ref($homeClub) === $ownRef ? $ownPlayers : club_players($homeClub, false));
+    $awayPlayers = $awayClub === ''
+        ? ($ownSide === 'away' ? $ownPlayers : [])
+        : (club_ref($awayClub) === $ownRef ? $ownPlayers : club_players($awayClub, false));
+?>
     <h1 class="gallery-title"><?= h($graphic['title']) ?></h1>
     <div class="graphic-layout">
     <div class="graphic-preview">
@@ -88,7 +91,7 @@ echo graphic_font_face_css($club, $kind);
         window.MCM_SCORE = {
             photo: <?= script_json(gallery_photo_url($photo)) ?>,
             fixed: false,
-            style: <?= script_json(graphic_text_style($club, $kind)) ?>,
+            style: <?= script_json(graphic_text_style($club, $kind, $format)) ?>,
             match: <?= script_json((string) $match['title']) ?>,
             badge: <?= script_json($graphic['badge']) ?>,
             file: <?= script_json($graphic['file']) ?>,
@@ -114,9 +117,9 @@ echo graphic_font_face_css($club, $kind);
     </script>
     <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
-    <script src="/js/photo-gesture.js?v=7"></script>
-    <script src="/js/graphic-text.js?v=18"></script>
-    <script src="/js/score.js?v=26"></script>
+    <script src="/js/photo-gesture.js?v=9"></script>
+    <script src="/js/graphic-text.js?v=21"></script>
+    <script src="/js/score.js?v=29"></script>
 <?php endif; ?>
 </div>
 <?php
