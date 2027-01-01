@@ -1,7 +1,5 @@
 # Der Matchday Content Manager in Kürze
 
-**[Vollständige MCM-Dokumentation öffnen (PDF)](./MCM_Dokumentation_DE.pdf)**
-
 Der Matchday Content Manager (MCM) ist das oft fehlende Verbindungsstück zwischen Sportfotografen am Spielfeldrand und dem Social-Media-Team eines Fussballvereins, das möglichst schnell aktuelle Bilder für seine Social-Media-Kanäle benötigt. Mit dem MCM können während eines Fussballspiels automatisch Bilder von der Kamera in eine Online-Fotogalerie hochgeladen werden. Das Social-Media-Team kann daraus direkt ein passendes Bild auswählen, es auf der MCM-Webseite mit wichtigen Informationen ergänzen und dann als finale Grafik für Social Media exportieren.
 
 Schiesst die Mannschaft beispielsweise ein Tor, kann das Social-Media-Team schnell das passende Foto vom Torschützen aus der Galerie auswählen, den Spielernamen, die Spielminute und den aktuellen Spielstand ergänzen und die fertige Grafik direkt veröffentlichen. Das funktioniert genauso für Aufstellungen, Halbzeitstände und Endstände. Farben, Schriften, Logos und Gestaltungselemente lassen sich individuell an das Farbdesign des Vereins anpassen.
@@ -23,3 +21,5 @@ Der MCM sorgt dafür, dass der Verein auch während des Spiels aktuell kommunizi
 - Eine stabile Internetverbindung am Spielfeld, zum Beispiel über einen mobilen Hotspot oder das Vereins-WLAN
 - Ein Smartphone, Tablet oder Laptop für die Bedienung des MCM
 - Ein passendes Abonnement für die Nutzung des MCM (siehe Punkt 6 der Dokumentation).
+
+**[Vollständige MCM-Dokumentation öffnen (PDF)](./MCM_Dokumentation_DE.pdf)**
