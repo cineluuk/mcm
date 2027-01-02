@@ -25,7 +25,10 @@ if (current_user() !== null) {
 }
 
 $error = false;
-$teams = swiss_teams();
+$accounts = club_login_accounts();
+$teams = array_filter(swiss_teams(), static fn (array $team): bool =>
+    !club_login_disabled($accounts[(string) $team['slug']] ?? [])
+);
 $groups = [];
 foreach ($teams as $team) {
     $groups[(string) $team['league']][] = $team;

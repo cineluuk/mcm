@@ -58,5 +58,7 @@ RewriteRule ^local-router\.php$ - [F,L]
 RewriteRule ^(auth|db|ui|clubs)\.php$ - [F,L]
 # Portraits are only served by the authenticated player-photo.php endpoint.
 RewriteRule ^uploads/players(?:/|$) - [F,NC]
+# The gallery endpoint reads thumbnails from disk after checking access.
+RewriteRule ^uploads/processed/\.thumbs(?:/|$) - [F,NC]
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^uploads/processed/([A-Za-z0-9._-]+\.jpe?g)$ gallery-photo.php?f=$1 [L,NC]

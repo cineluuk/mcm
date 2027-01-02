@@ -166,13 +166,6 @@
         return ctx.measureText(line).width;
     }
 
-    function captainXAfterName(ctx, name, nameStyle, nameSize, nameX, captainX, sampleName) {
-        var sampleWidth = textWidth(ctx, sampleName, nameStyle, nameSize);
-        var nameWidth = textWidth(ctx, name, nameStyle, nameSize);
-        var gap = Number(captainX) - (Number(nameX) + sampleWidth);
-        return Number(nameX) + nameWidth + gap;
-    }
-
     function numberWidth(ctx, number, style, paintSize, withHash, mark) {
         var prefix = 0;
         if (mark && mark.complete && mark.naturalWidth > 0) {
@@ -209,49 +202,15 @@
         return Number(x);
     }
 
-    function numberEndX(ctx, number, x, style, paintSize, withHash, mark, columnWidth) {
-        var width = numberWidth(ctx, number, style, paintSize, withHash, mark);
-        return alignedNumberX(x, width, columnWidth, style) + width;
-    }
-
-    function captainDrawX(ctx, options) {
-        var captainX = Number(options.captainX);
-        var nameX = Number(options.nameX);
-        var nameStyle = options.nameStyle;
-        var nameSize = options.nameSize;
-        if (options.showNumbers && captainX < nameX) {
-            var numberX = Number(options.numberX);
-            var sampleNumberEnd = numberEndX(
-                ctx,
-                options.sampleNumber || '',
-                numberX,
-                options.numberStyle,
-                options.numberSize,
-                options.withHash,
-                options.numberMark,
-                options.numberColumnWidth
-            );
-            var actualNumberEnd = numberEndX(
-                ctx,
-                options.number || '',
-                numberX,
-                options.numberStyle,
-                options.numberSize,
-                options.withHash,
-                options.numberMark,
-                options.numberColumnWidth
-            );
-            return actualNumberEnd + (captainX - sampleNumberEnd);
+    function lineupCaptainGap(ctx, captainStyle, nameStyle, nameSize) {
+        if (Number.isFinite(captainStyle.nameGap)) {
+            return captainStyle.nameGap;
         }
-        return captainXAfterName(
-            ctx,
-            options.name,
-            nameStyle,
-            nameSize,
-            nameX,
-            captainX,
-            options.sampleName
-        );
+        // Use the same reference text for old absolute positions in every locale.
+        var referenceWidth = textWidth(ctx, 'Spieler Eins', nameStyle, nameSize);
+        var referenceRight = lineLeft(nameStyle.x, referenceWidth, align(nameStyle)) + referenceWidth;
+        var legacyGap = captainStyle.x - referenceRight;
+        return legacyGap >= 4 ? legacyGap : Math.max(4, Math.round(nameSize * 0.2));
     }
 
     function drawNumber(ctx, number, x, y, style, paintSize, withHash, mark, columnWidth) {
@@ -344,10 +303,12 @@
         return drawn;
     }
 
-    function drawLineupAttachedCaptain(ctx, name, y, style, size, mark) {
+    function drawLineupAttachedCaptain(ctx, name, y, style, size, mark, gap) {
         var width = Math.max(16, size * 1.04);
-        var x = Math.max(0, Math.min(ctx.canvas.width - width, name.x + name.widest + Math.max(8, size * 0.28)));
-        return drawCaptain(ctx, x, y, style, size, mark);
+        var spacing = Number.isFinite(gap) ? gap : Math.max(8, size * 0.28);
+        var x = Math.max(0, Math.min(ctx.canvas.width - width, name.x + name.widest + spacing));
+        var drawn = drawCaptain(ctx, x, y, style, size, mark);
+        return { x: x, y: y, width: drawn.width, height: drawn.height, gap: spacing };
     }
 
     function drawSponsor(ctx, image, style) {
@@ -404,11 +365,13 @@
         var comma = ', ';
         var commaWidth = textWidth(ctx, comma, nameStyle, nameSize);
         var space = Math.max(8, nameSize * 0.28) * spacing / 100;
+        var captainSpace = Number.isFinite(options.captainGap) ? options.captainGap : space;
         var lines = [{ items: [], width: 0 }];
         var line = lines[0];
         var minX = startX;
         var maxRight = startX;
         var maxBottom = startY + rowH;
+        var captainBox = null;
         rows.forEach(function (row, index) {
             var number = String(row.number || '');
             var name = String(row.name || '');
@@ -417,7 +380,7 @@
                 numberW = numberWidth(ctx, number, numberStyle, numberSize, withHash, mark) + space;
             }
             var nameW = textWidth(ctx, name, nameStyle, nameSize);
-            var captainW = row.captain ? Math.max(16, captainSize * 1.04) + space : 0;
+            var captainW = row.captain ? Math.max(16, captainSize * 1.04) + captainSpace : 0;
             var commaW = index < rows.length - 1 ? commaWidth : 0;
             var itemW = numberW + nameW + captainW + commaW;
             var lineWidth = line.width + (line.items.length ? space : 0) + itemW;
@@ -429,6 +392,23 @@
             line.items.push({ row: row, number: number, name: name, nameW: nameW, commaW: commaW });
             line.width = lineWidth;
         });
+
+        var maxY = Number(options.maxY);
+        if (maxY && nameSize > 4) {
+            var widest = Math.max.apply(null, lines.map(function (entry) { return entry.width; }));
+            var availableWidth = Math.max(1, maxX - startX);
+            var availableHeight = Math.max(1, maxY - startY);
+            var neededHeight = rowH + (lines.length - 1) * gap;
+            if (widest > availableWidth || neededHeight > availableHeight) {
+                // Rewrap after shrinking rather than dropping names on the last row.
+                var scale = Math.max(0.5, Math.min(0.94, availableWidth / widest, availableHeight / neededHeight));
+                return drawLineupInline(ctx, Object.assign({}, options, {
+                    nameSize: nameSize * scale,
+                    numberSize: numberSize * scale,
+                    captainSize: captainSize * scale
+                }));
+            }
+        }
 
         lines.forEach(function (line, index) {
             if (!line.items.length) {
@@ -454,8 +434,9 @@
                 drawLines(ctx, [item.name], cursor, nameY, nameStyle, nameSize);
                 cursor += item.nameW;
                 if (item.row.captain) {
-                    cursor += space;
-                    drawCaptain(ctx, cursor, captainY, captainStyle, captainSize, captainMark);
+                    cursor += captainSpace;
+                    var drawnCaptain = drawCaptain(ctx, cursor, captainY, captainStyle, captainSize, captainMark);
+                    captainBox = { x: cursor, y: captainY, width: drawnCaptain.width, height: drawnCaptain.height, gap: captainSpace };
                     cursor += Math.max(16, captainSize * 1.04);
                 }
                 if (item.commaW) {
@@ -471,7 +452,8 @@
             x: minX,
             y: startY,
             width: Math.max(0, maxRight - minX),
-            height: Math.max(nameSize, maxBottom - startY)
+            height: Math.max(nameSize, maxBottom - startY),
+            captain: captainBox
         };
     }
 
@@ -496,8 +478,7 @@
         lineupRowStep: lineupRowStep,
         lineupNumberX: lineupNumberX,
         drawLineupName: drawLineupName,
-        captainXAfterName: captainXAfterName,
-        captainDrawX: captainDrawX,
+        lineupCaptainGap: lineupCaptainGap,
         textWidth: textWidth,
         maxWidth: maxWidth,
         lineLeft: lineLeft

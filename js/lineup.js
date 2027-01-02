@@ -21,12 +21,6 @@
         };
         captainMark.src = config.style.captainMarkUrl;
     }
-    var subCaptainMark = null;
-    if (config.style && config.style.subCaptainMarkUrl) {
-        subCaptainMark = new Image();
-        subCaptainMark.onload = draw;
-        subCaptainMark.src = config.style.subCaptainMarkUrl;
-    }
     var numberMark = null;
     if (config.style && config.style.numberMark === 'custom' && config.style.numberMarkUrl) {
         numberMark = new Image();
@@ -151,12 +145,12 @@
             }
         }
 
-        function drawGroup(rows, numberKey, nameKey, sampleName, sampleNumber, inline, numbersOn, spacing, numberOffset, yOverride) {
+        function drawGroup(rows, numberKey, nameKey, inline, numbersOn, spacing, numberOffset, yOverride) {
             var nameStyle = partStyle(nameKey);
             var numberStyle = partStyle(numberKey);
             var benchStyle = nameKey === 'subName';
             var captainStyle = benchStyle ? nameStyle : partStyle('captain');
-            var mark = benchStyle && subCaptainMark ? subCaptainMark : captainMark;
+            var mark = captainMark;
             var nameSize = textApi.size(nameStyle, 48);
             var numberSize = textApi.size(numberStyle, 48);
             var captainSize = benchStyle ? nameSize * (Number(style.subCaptainScale) || 100) / 100 : textApi.size(captainStyle, 48);
@@ -200,8 +194,10 @@
                     withHash: withHash,
                     numberMark: customMark,
                     captainMark: mark,
+                    captainGap: benchStyle ? undefined : captainStyle.nameGap,
                     x: numbersOn ? Math.min(numberSpot.x, nameSpot.x) : nameSpot.x,
                     y: nameSpot.y,
+                    maxY: benchStyle ? canvas.height - 12 : undefined,
                     maxX: benchStyle && nameStyle.align !== 'left' ? Number(style.subLineupInlineEndX) || canvas.width - 24 : canvas.width - 24
                 });
             }
@@ -218,40 +214,9 @@
                 var drawnName = textApi.drawLineupName(ctx, row.name, nameSpot.x, nameSpot.y + rowOffset, nameStyle, nameSize);
                 if (row.captain && benchStyle) {
                     textApi.drawLineupAttachedCaptain(ctx, drawnName, nameSpot.y + rowOffset, nameStyle, captainSize, mark);
-                } else if (row.captain && textApi.drawCaptain) {
-                    var captainX = captainSpot.x;
-                    if (typeof textApi.captainDrawX === 'function') {
-                        captainX = textApi.captainDrawX(ctx, {
-                            name: row.name,
-                            nameStyle: nameStyle,
-                            nameSize: nameSize,
-                            nameX: drawnName.x,
-                            captainX: captainSpot.x,
-                            sampleName: sampleName,
-                            showNumbers: numbersOn,
-                            number: row.number,
-                            numberStyle: numberStyle,
-                            numberSize: numberSize,
-                            numberX: numberSpot.x,
-                            sampleNumber: sampleNumber,
-                            withHash: withHash,
-                            numberMark: customMark,
-                            numberColumnWidth: numberColumn
-                        });
-                    } else if (typeof textApi.captainXAfterName === 'function') {
-                        captainX = textApi.captainXAfterName(
-                            ctx,
-                            row.name,
-                            nameStyle,
-                            nameSize,
-                            drawnName.x,
-                            captainSpot.x,
-                            sampleName
-                        );
-                    }
-                    var markSize = Math.max(16, captainSize * 1.04);
-                    captainX = Math.max(0, Math.min(canvas.width - markSize, captainX));
-                    textApi.drawCaptain(ctx, captainX, captainSpot.y + rowOffset, captainStyle, captainSize, mark);
+                } else if (row.captain) {
+                    var gapFromName = textApi.lineupCaptainGap(ctx, captainStyle, nameStyle, nameSize);
+                    textApi.drawLineupAttachedCaptain(ctx, drawnName, captainSpot.y + rowOffset, captainStyle, captainSize, mark, gapFromName);
                 }
             });
             return {
@@ -260,18 +225,17 @@
             };
         }
 
-        var samples = config.samples || {};
         if (differentSubs() || (subs.length && (subInlineLayout || inlineLayout !== subInlineLayout
             || starterNumbers !== subNumbers || starterSpacing !== subSpacing || starterOffset !== subOffset))) {
-            var starter = drawGroup(starters, 'number', 'name', samples.captain || '', samples.captainNumber || '9', inlineLayout, starterNumbers, starterSpacing, starterOffset);
+            var starter = drawGroup(starters, 'number', 'name', inlineLayout, starterNumbers, starterSpacing, starterOffset);
             if (differentSubs()) {
-                drawGroup(subs, 'subNumber', 'subName', '', '', subInlineLayout, subNumbers, subSpacing, subOffset);
+                drawGroup(subs, 'subNumber', 'subName', subInlineLayout, subNumbers, subSpacing, subOffset);
             } else {
                 var start = starter.y + (starters.length ? starter.height + textApi.size(partStyle('name'), 48) * (subInlineLayout ? 1.15 : 0.15) : 0);
-                drawGroup(subs, 'number', 'name', samples.captain || '', samples.captainNumber || '9', subInlineLayout, subNumbers, subSpacing, subOffset, start);
+                drawGroup(subs, 'number', 'name', subInlineLayout, subNumbers, subSpacing, subOffset, start);
             }
         } else {
-            drawGroup(starters.concat(subs), 'number', 'name', samples.captain || '', samples.captainNumber || '9', inlineLayout, starterNumbers, starterSpacing, starterOffset);
+            drawGroup(starters.concat(subs), 'number', 'name', inlineLayout, starterNumbers, starterSpacing, starterOffset);
         }
         drawSponsors(ctx);
     }

@@ -77,11 +77,7 @@ echo graphic_font_face_css($storageSlug, 'lineup');
             photo: <?= script_json(gallery_photo_url($photo)) ?>,
             fixed: false,
             style: <?= script_json(graphic_text_style($club, 'lineup', $format)) ?>,
-            match: <?= script_json((string) $match['title']) ?>,
-            samples: {
-                captain: <?= script_json(t('sample_player_1')) ?>,
-                captainNumber: '1'
-            }
+            match: <?= script_json((string) $match['title']) ?>
         };
     </script>
     <script>
@@ -90,8 +86,8 @@ echo graphic_font_face_css($storageSlug, 'lineup');
     <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
     <script src="/js/photo-gesture.js?v=10"></script>
-    <script src="/js/graphic-text.js?v=23"></script>
-    <script src="/js/lineup.js?v=36"></script>
+    <script src="/js/graphic-text.js?v=25"></script>
+    <script src="/js/lineup.js?v=38"></script>
 <?php endif; ?>
 </div>
 <?php

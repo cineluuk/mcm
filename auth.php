@@ -257,6 +257,30 @@ function turnstile_ok(string $token, ?string $secret = null, ?string $action = n
     return true;
 }
 
+function club_login_accounts(): array
+{
+    $clubs = [];
+    foreach (db()->query("SELECT id, club, is_active FROM mcm_users WHERE role <> 'admin'")->fetchAll() as $account) {
+        $slug = club_ref((string) $account['club']);
+        if ($slug !== '') {
+            $clubs[$slug][] = $account;
+        }
+    }
+
+    return $clubs;
+}
+
+function club_login_disabled(array $accounts): bool
+{
+    foreach ($accounts as $account) {
+        if ((int) $account['is_active'] === 1) {
+            return false;
+        }
+    }
+
+    return $accounts !== [];
+}
+
 function attempt_login(string $password, string $club): bool
 {
     $password = trim($password);
@@ -271,6 +295,9 @@ function attempt_login(string $password, string $club): bool
     }
     $clubName = (string) $team['name'];
     $wanted = (string) $team['slug'];
+    if (club_login_disabled(club_login_accounts()[$wanted] ?? [])) {
+        return false;
+    }
 
     $admins = db()->query(
         "SELECT id, password_hash

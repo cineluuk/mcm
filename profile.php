@@ -43,14 +43,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete') {
-        if (!csrf_ok()) {
+        $club = club_ref((string) $user['club']);
+        $accounts = (string) $user['role'] === 'admin' ? [] : (club_login_accounts()[$club] ?? []);
+        if (!csrf_ok() || ($_POST['confirm_deactivation'] ?? '') !== '1' || $accounts === []) {
             $accountError = t('form_again');
         } else {
-            $id = (int) $user['id'];
-            $clear = db()->prepare('UPDATE mcm_matches SET created_by = NULL WHERE created_by = :id');
-            $clear->execute(['id' => $id]);
-            $drop = db()->prepare('DELETE FROM mcm_users WHERE id = :id');
-            $drop->execute(['id' => $id]);
+            $ids = array_column($accounts, 'id');
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $disable = db()->prepare("UPDATE mcm_users SET is_active = 0 WHERE id IN ($placeholders) AND role <> 'admin'");
+            $disable->execute($ids);
             logout();
             header('Location: /login.php', true, 302);
             exit;
@@ -411,11 +412,13 @@ if ($editingPlayerId !== '') {
         <p class="form-error"><?= h($accountError) ?></p>
     <?php endif; ?>
     <a class="btn btn-danger" href="/logout.php"><?= h(t('logout')) ?></a>
+    <?php if ((string) $user['role'] !== 'admin'): ?>
     <form id="delete-account" method="post" action="/profile.php">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
         <input type="hidden" name="action" value="delete">
         <button class="btn btn-danger" id="delete-open" type="button"><?= h(t('delete_account')) ?></button>
     </form>
+    <?php endif; ?>
     <p class="help-line"><?= h(t('help')) ?><a href="mailto:contact@cineluuk.ch">contact@cineluuk.ch</a><?= h(t('help_end')) ?></p>
     <?php render_legal_links(true); ?>
 </div>
@@ -424,7 +427,7 @@ if ($editingPlayerId !== '') {
             <h2 id="delete-title"><?= h(t('delete_account')) ?></h2>
             <p><?= h(t('delete_sure')) ?></p>
             <label class="check-row" for="delete-agree">
-                <input id="delete-agree" type="checkbox">
+                <input id="delete-agree" type="checkbox" name="confirm_deactivation" value="1" form="delete-account">
                 <span><?= h(t('delete_agree')) ?></span>
             </label>
             <div class="modal-actions">

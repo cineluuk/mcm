@@ -6080,3 +6080,18 @@ img.club-mini[hidden] {
         overscroll-behavior-y: contain;
     }
 }
+
+/* The venue list expands in the form so it cannot cover the footer actions. */
+.app:has(.home.is-editing .venue-picker.is-open) {
+    overflow-y: auto;
+}
+
+.home.is-editing:has(.venue-picker.is-open) .match-sheet,
+.home.is-editing:has(.venue-picker.is-open) .match-sheet-fields {
+    flex: 0 0 auto;
+    overflow: visible;
+}
+
+.home.is-editing .venue-picker .club-menu {
+    position: static;
+}

@@ -79,7 +79,7 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     <title>{$safe}</title>
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=378">
+    <link rel="stylesheet" href="/css/app.css?v=379">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
@@ -2101,6 +2101,9 @@ function graphic_clean_part_style(string $slug, string $kind, string $part, arra
     if (array_key_exists('uppercase', $saved)) {
         $style['uppercase'] = !empty($saved['uppercase']);
     }
+    if ($part === 'captain' && is_numeric($saved['nameGap'] ?? null)) {
+        $style['nameGap'] = max(4, min(1080, (int) round((float) $saved['nameGap'])));
+    }
 
     return $style;
 }
@@ -2359,10 +2362,6 @@ function graphic_text_style(string $club, string $kind, ?string $format = null):
         $markUrl = graphic_captain_mark_url($slug);
         if ($markUrl !== null) {
             $style['captainMarkUrl'] = $markUrl;
-        }
-        $subMarkUrl = graphic_captain_mark_url($slug, true);
-        if ($subMarkUrl !== null) {
-            $style['subCaptainMarkUrl'] = $subMarkUrl;
         }
         $numberMarkUrl = graphic_number_mark_url($slug);
         if ($numberMarkUrl !== null) {
@@ -2675,6 +2674,9 @@ function save_graphic_text_style(string $slug, string $kind, array $previousStyl
             ];
             if ($part === 'title') {
                 $parts[$part]['text'] = graphic_clean_title_text((string) ($posted['text'] ?? ''));
+            }
+            if ($part === 'captain' && is_numeric($posted['nameGap'] ?? null)) {
+                $parts[$part]['nameGap'] = max(4, min($frame['width'], (int) round((float) $posted['nameGap'])));
             }
         }
         $savedStyle['parts'] = $parts;

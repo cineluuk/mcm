@@ -61,13 +61,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
         exit;
-    } elseif (in_array((string) ($_POST['action'] ?? ''), ['save_captain_mark', 'save_sub_captain_mark'], true)) {
-        $savedMark = $kind === 'lineup' ? save_graphic_captain_mark($storageSlug, $_POST['action'] === 'save_sub_captain_mark') : ['error' => t('captain_mark_fail')];
+    } elseif (in_array($_POST['action'] ?? '', ['save_sub_captain_mark', 'clear_sub_captain_mark'], true)) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => t('captain_mark_fail')], JSON_UNESCAPED_UNICODE);
+        exit;
+    } elseif ((string) ($_POST['action'] ?? '') === 'save_captain_mark') {
+        $savedMark = $kind === 'lineup' ? save_graphic_captain_mark($storageSlug) : ['error' => t('captain_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(isset($savedMark['error']) ? ['ok' => false, 'error' => $savedMark['error']] : ['ok' => true, 'url' => $savedMark['url']], JSON_UNESCAPED_UNICODE);
         exit;
-    } elseif (in_array((string) ($_POST['action'] ?? ''), ['clear_captain_mark', 'clear_sub_captain_mark'], true)) {
-        $clearedMark = $kind === 'lineup' ? delete_graphic_captain_mark($storageSlug, $_POST['action'] === 'clear_sub_captain_mark') : ['error' => t('captain_mark_fail')];
+    } elseif ((string) ($_POST['action'] ?? '') === 'clear_captain_mark') {
+        $clearedMark = $kind === 'lineup' ? delete_graphic_captain_mark($storageSlug) : ['error' => t('captain_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(isset($clearedMark['error']) ? ['ok' => false, 'error' => $clearedMark['error']] : ['ok' => true], JSON_UNESCAPED_UNICODE);
         exit;
@@ -196,6 +200,8 @@ $samples = [
                 <input type="hidden" name="part[<?= h($partKey) ?>][uppercase]" value="<?= !empty($partStyle['uppercase']) ? '1' : '0' ?>">
                 <?php if ($partKey === 'title'): ?>
                 <input type="hidden" name="part[title][text]" value="<?= h((string) ($partStyle['text'] ?? '')) ?>">
+                <?php elseif ($partKey === 'captain'): ?>
+                <input type="hidden" name="part[captain][nameGap]" value="<?= h((string) ($partStyle['nameGap'] ?? '')) ?>">
                 <?php endif; ?>
             <?php endforeach; ?>
             <?php endif; ?>
@@ -223,7 +229,7 @@ $samples = [
             </div>
             <div class="template-preview">
             <div class="template-preview-frame" style="--template-width:<?= (int) $frame['width'] ?>;--template-height:<?= (int) $frame['height'] ?>">
-            <canvas class="template-stage" width="<?= (int) $frame['width'] ?>" height="<?= (int) $frame['height'] ?>" data-kind="<?= h($kind) ?>" data-lines="<?= h(json_encode($samples[$kind], JSON_UNESCAPED_UNICODE)) ?>"<?= $kind === 'lineup' ? ' data-subs="' . h(json_encode([t('sample_sub_1'), t('sample_sub_2'), t('sample_sub_3'), t('sample_sub_4'), t('sample_sub_5'), t('sample_sub_6'), t('sample_sub_7'), t('sample_sub_8'), t('sample_sub_9')], JSON_UNESCAPED_UNICODE)) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['captainMarkUrl']) ? ' data-captain-mark="' . h((string) $style['captainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['subCaptainMarkUrl']) ? ' data-sub-captain-mark="' . h((string) $style['subCaptainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['numberMarkUrl']) ? ' data-number-mark="' . h((string) $style['numberMarkUrl']) . '"' : '' ?> data-zoom="<?= h((string) $style['imageZoom']) ?>" data-image-x="<?= $style['imageX'] === null ? '' : h((string) $style['imageX']) ?>" data-image-y="<?= $style['imageY'] === null ? '' : h((string) $style['imageY']) ?>" data-font-family="<?= h(graphic_custom_font_family($storageSlug, $kind)) ?>" data-custom-label="<?= h(t('custom_font')) ?>"<?= $hasImage ? ' data-src="' . h($url) . '"' : '' ?><?= $hasOwnImage ? ' data-own-src="' . h((string) $ownUrl) . '"' : '' ?><?= (!$hasOwnImage && $hasImage) ? ' data-default-src="' . h($url) . '"' : '' ?>></canvas>
+            <canvas class="template-stage" width="<?= (int) $frame['width'] ?>" height="<?= (int) $frame['height'] ?>" data-kind="<?= h($kind) ?>" data-lines="<?= h(json_encode($samples[$kind], JSON_UNESCAPED_UNICODE)) ?>"<?= $kind === 'lineup' ? ' data-subs="' . h(json_encode([t('sample_sub_1'), t('sample_sub_2'), t('sample_sub_3'), t('sample_sub_4'), t('sample_sub_5'), t('sample_sub_6'), t('sample_sub_7'), t('sample_sub_8'), t('sample_sub_9')], JSON_UNESCAPED_UNICODE)) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['captainMarkUrl']) ? ' data-captain-mark="' . h((string) $style['captainMarkUrl']) . '"' : '' ?><?= $kind === 'lineup' && !empty($style['numberMarkUrl']) ? ' data-number-mark="' . h((string) $style['numberMarkUrl']) . '"' : '' ?> data-zoom="<?= h((string) $style['imageZoom']) ?>" data-image-x="<?= $style['imageX'] === null ? '' : h((string) $style['imageX']) ?>" data-image-y="<?= $style['imageY'] === null ? '' : h((string) $style['imageY']) ?>" data-font-family="<?= h(graphic_custom_font_family($storageSlug, $kind)) ?>" data-custom-label="<?= h(t('custom_font')) ?>"<?= $hasImage ? ' data-src="' . h($url) . '"' : '' ?><?= $hasOwnImage ? ' data-own-src="' . h((string) $ownUrl) . '"' : '' ?><?= (!$hasOwnImage && $hasImage) ? ' data-default-src="' . h($url) . '"' : '' ?>></canvas>
             </div>
             </div>
             <div class="template-tools">
@@ -390,10 +396,6 @@ $samples = [
                             </select>
                         </label>
                         <input type="hidden" name="subLineupNumberOffset" value="<?= (int) $style['subLineupNumberOffset'] ?>">
-                        <div class="template-captain-mark" data-captain-tools="sub">
-                            <button class="template-mark-btn template-captain-btn<?= empty($style['subCaptainMarkUrl']) ? '' : ' is-remove' ?>" type="button" data-upload="<?= h(t('sub_captain_mark_upload')) ?>" data-remove="<?= h(t('mark_remove')) ?>"><?= h(empty($style['subCaptainMarkUrl']) ? t('sub_captain_mark_upload') : t('mark_remove')) ?></button>
-                            <input class="template-captain-file" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="<?= h(t('sub_captain_mark_upload')) ?>">
-                        </div>
                         <label class="template-lineup-control">
                             <span><?= h(t('sub_captain_mark_scale')) ?> <output id="lineup-sub-captain-scale"><?= (int) round(max(16, $style['parts']['subName']['size'] * $style['subCaptainScale'] / 100 * 1.04)) ?> px</output></span>
                             <input type="range" name="subCaptainScale" min="50" max="200" step="5" value="<?= (int) $style['subCaptainScale'] ?>">
@@ -444,7 +446,7 @@ $samples = [
 <?php endforeach; ?>
 </div>
 </div>
-<script src="/js/graphic-text.js?v=23"></script>
+<script src="/js/graphic-text.js?v=25"></script>
 <script>
 function templatePartLabelFits(button) {
     return button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight;
@@ -626,6 +628,7 @@ function initTemplateForm(form) {
     var customFamily = canvas.getAttribute('data-font-family') || 'MCM Club';
     var customLabel = canvas.getAttribute('data-custom-label') || 'Eigene Schrift';
     var numberBox = form.querySelector('#lineup-number');
+    var captainGapField = form.elements.namedItem('part[captain][nameGap]');
     var hashBox = form.querySelector('#lineup-hash');
     var subsBox = form.querySelector('#lineup-subs');
     var subParts = form.querySelector('#lineup-sub-parts');
@@ -643,7 +646,6 @@ function initTemplateForm(form) {
     var img = new Image();
     var captainMarkTools = form.querySelector('[data-captain-tools="starter"]');
     var captainMark = null;
-    var subCaptainMark = null;
     var numberMarkTools = form.querySelector('#lineup-number-mark');
     var numberMarkFile = form.querySelector('.template-number-file');
     var numberMarkBtn = form.querySelector('.template-number-btn');
@@ -924,7 +926,8 @@ function initTemplateForm(form) {
             outlineWidth: Number(partField(part, 'outlineWidth')?.value) || 0,
             size: partField(part, 'size') ? Number(partField(part, 'size').value) : Number(size.value),
             x: partField(part, 'x') ? Number(partField(part, 'x').value) : Number(xField.value),
-            y: partField(part, 'y') ? Number(partField(part, 'y').value) : Number(yField.value)
+            y: partField(part, 'y') ? Number(partField(part, 'y').value) : Number(yField.value),
+            nameGap: part === 'captain' && captainGapField.value !== '' ? Number(captainGapField.value) : null
         };
     }
 
@@ -1392,12 +1395,21 @@ function initTemplateForm(form) {
                         };
                     });
                 }
+                function captainHitBox(mark) {
+                    return {
+                        x: mark.x - 10,
+                        y: mark.y - 10,
+                        width: mark.width + 20,
+                        height: mark.height + 20,
+                        gap: mark.gap
+                    };
+                }
                 function drawLineupInlineGroup(groupLines, numbers, numberKey, nameKey, captainIndex, yShift, showNumbers, spacing) {
                     var numberStyle = readPart(numberKey);
                     var nameStyle = readPart(nameKey);
                     var benchStyle = nameKey === 'subName';
                     var captainStyle = benchStyle ? nameStyle : readPart('captain');
-                    var mark = benchStyle && subCaptainMark ? subCaptainMark : captainMark;
+                    var mark = captainMark;
                     var numberSize = Math.max(16, Math.min(numberStyle.size || 108, 200)) * scaleText;
                     var nameSize = Math.max(16, Math.min(nameStyle.size || 108, 200)) * scaleText;
                     var captainSize = benchStyle ? nameSize * lineupSubCaptainScale() : Math.max(16, Math.min(captainStyle.size || 108, 200)) * scaleText;
@@ -1417,8 +1429,10 @@ function initTemplateForm(form) {
                         withHash: withHash,
                         numberMark: customNumberMark,
                         captainMark: mark,
+                        captainGap: benchStyle ? undefined : captainStyle.nameGap,
                         x: startX,
                         y: startY,
+                        maxY: benchStyle ? canvas.height - 12 : undefined,
                         maxX: benchStyle && nameStyle.align !== 'left' ? Number(subInlineEnd.value) : canvas.width - 24
                     });
                     var box = {
@@ -1431,8 +1445,8 @@ function initTemplateForm(form) {
                     if (showNumbers) {
                         textBoxes[numberKey] = box;
                     }
-                    if (!benchStyle && captainIndex >= 0) {
-                        textBoxes.captain = box;
+                    if (!benchStyle && drawn.captain) {
+                        textBoxes.captain = captainHitBox(drawn.captain);
                     }
                     return drawn;
                 }
@@ -1441,7 +1455,7 @@ function initTemplateForm(form) {
                     var nameStyle = readPart(nameKey);
                     var benchStyle = nameKey === 'subName';
                     var captainStyle = benchStyle ? nameStyle : readPart('captain');
-                    var mark = benchStyle && subCaptainMark ? subCaptainMark : captainMark;
+                    var mark = captainMark;
                     var numberSize = Math.max(16, Math.min(numberStyle.size || 108, 200)) * scaleText;
                     var nameSize = Math.max(16, Math.min(nameStyle.size || 108, 200)) * scaleText;
                     var captainSize = benchStyle ? nameSize * lineupSubCaptainScale() : Math.max(16, Math.min(captainStyle.size || 108, 200)) * scaleText;
@@ -1494,32 +1508,9 @@ function initTemplateForm(form) {
                             if (benchStyle) {
                                 textApi.drawLineupAttachedCaptain(ctx, drawnName, nameY + row, nameStyle, captainSize, mark);
                             } else {
-                                var captainX = textApi.captainDrawX(ctx, {
-                                    name: line,
-                                    nameStyle: nameStyle,
-                                    nameSize: nameSize,
-                                    nameX: drawnName.x,
-                                    captainX: captainStyle.x,
-                                    sampleName: lines[0],
-                                    showNumbers: showNumbers,
-                                    number: numbers[index],
-                                    numberStyle: numberStyle,
-                                    numberSize: numberSize,
-                                    numberX: numberX,
-                                    sampleNumber: '1',
-                                    withHash: withHash,
-                                    numberMark: customNumberMark,
-                                    numberColumnWidth: numberColumn
-                                });
-                                var markSize = Math.max(16, captainSize * 1.04);
-                                captainX = Math.max(0, Math.min(canvas.width - markSize, captainX));
-                                var drawnCaptain = textApi.drawCaptain(ctx, captainX, captainY + row, captainStyle, captainSize, mark);
-                                captainBoxDrawn = {
-                                    x: captainX - 18,
-                                    y: captainY + row - 18,
-                                    width: drawnCaptain.width + 36,
-                                    height: drawnCaptain.height + 36
-                                };
+                                var gapFromName = textApi.lineupCaptainGap(ctx, captainStyle, nameStyle, nameSize);
+                                var drawnCaptain = textApi.drawLineupAttachedCaptain(ctx, drawnName, captainY + row, captainStyle, captainSize, mark, gapFromName);
+                                captainBoxDrawn = captainHitBox(drawnCaptain);
                             }
                         }
                     });
@@ -1711,6 +1702,7 @@ function initTemplateForm(form) {
             y: event.clientY,
             textX: spot.x,
             textY: spot.y,
+            captainGap: hit === 'captain' ? textBoxes.captain.gap : null,
             inlineSubNumberX: inlineSubNumber ? Number(inlineSubNumber.value) : null,
             inlineSubEndX: inlineSubNumber && spot.align !== 'left' ? Number(subInlineEnd.value) : null,
             imageX: imageX,
@@ -1746,6 +1738,14 @@ function initTemplateForm(form) {
             logo.y.value = String(Math.round(Math.max(0, Math.min(box[1] - logo.bounds.height, drag.textY + moveY))));
             markTouched();
         } else if (drag.mode === 'text') {
+            if (drag.captainGap !== null) {
+                captainGapField.value = String(Math.round(Math.max(4, Math.min(box[0], drag.captainGap + moveX))));
+                markTouched();
+                if (lineupIsInline(false)) {
+                    draw();
+                    return;
+                }
+            }
             if (drag.part === 'subName') {
                 markTouched();
             }
@@ -2018,23 +2018,19 @@ function initTemplateForm(form) {
         });
     }
 
-    function initCaptainUpload(container, substitute) {
+    function initCaptainUpload(container) {
         var button = container.querySelector('.template-captain-btn');
         var field = container.querySelector('.template-captain-file');
-        var attribute = substitute ? 'data-sub-captain-mark' : 'data-captain-mark';
+        var attribute = 'data-captain-mark';
         var url = canvas.getAttribute(attribute) || '';
-        var actionSuffix = substitute ? 'sub_captain_mark' : 'captain_mark';
+        var actionSuffix = 'captain_mark';
 
         function loadMark(nextUrl) {
             url = nextUrl;
             setMarkButton(button, !!url);
             button.setAttribute('data-mode', url ? 'remove' : 'upload');
             var image = url ? new Image() : null;
-            if (substitute) {
-                subCaptainMark = image;
-            } else {
-                captainMark = image;
-            }
+            captainMark = image;
             if (image) {
                 canvas.setAttribute(attribute, url);
                 image.onload = draw;
@@ -2097,8 +2093,7 @@ function initTemplateForm(form) {
         }
     }
     if (captainMarkTools) {
-        initCaptainUpload(captainMarkTools, false);
-        initCaptainUpload(form.querySelector('[data-captain-tools="sub"]'), true);
+        initCaptainUpload(captainMarkTools);
     }
 
     var fontPicker = form.querySelector('.template-font-picker');
