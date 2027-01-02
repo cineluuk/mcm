@@ -5971,3 +5971,112 @@ img.club-mini[hidden] {
     width: 26px;
     height: 26px;
 }
+
+@media (max-width: 480px) and (max-height: 640px) and (orientation: portrait),
+       (max-width: 375px) and (max-height: 670px) and (orientation: portrait) {
+    .home .gallery-head {
+        height: 64px;
+        margin-top: 2px;
+    }
+
+    .home .gallery-head .logo,
+    .home .gallery-head .club-mark,
+    .home .gallery-head .club-mark img {
+        width: 52px;
+        height: 52px;
+    }
+
+    .home .gallery-head .brand-rule {
+        height: 46px;
+    }
+
+    .home .gallery-head ~ h1 {
+        font-size: 30px;
+        margin-bottom: 6px;
+    }
+
+    .home:not(.is-editing) .calendar.is-carousel.is-vertical {
+        -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 8px), transparent);
+        mask-image: linear-gradient(to bottom, transparent, #000 8px, #000 calc(100% - 8px), transparent);
+    }
+
+    .home .calendar .match {
+        margin-bottom: 8px;
+        padding: 21px 8px 12px;
+    }
+
+    .home .calendar .match-actions .orb {
+        width: 44px;
+        height: 44px;
+    }
+
+    .home .calendar .shot-progress {
+        width: 54px;
+        height: 54px;
+    }
+
+    .home .today-jump {
+        position: static;
+        align-self: center;
+        flex-shrink: 0;
+        min-height: 44px;
+        padding: 0 11px;
+        border: 6px solid transparent;
+        background-clip: padding-box;
+        font-size: 15px;
+        letter-spacing: 0.035em;
+        transform: none;
+        visibility: hidden;
+    }
+
+    .home .today-jump.is-on {
+        visibility: visible;
+    }
+
+    .home:not(.is-editing) .home-actions,
+    .home:not(.is-editing).is-away .home-actions {
+        position: static;
+        transform: none;
+    }
+
+    .home .home-actions .add-match {
+        width: 48px;
+        height: 48px;
+    }
+
+    .home .home-actions :is(.upload-link, .profile-link) {
+        width: 44px;
+        height: 44px;
+    }
+
+    /* Let the page scroll while a picker expands between the form fields. */
+    .app:has(.home.is-editing) {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+
+    .home.is-editing .gallery-head .back-link {
+        position: absolute;
+        left: 0;
+        top: 50%;
+        transform: translateY(-50%);
+    }
+
+    .home.is-editing .match-sheet,
+    .home.is-editing .match-sheet-fields {
+        flex: 0 0 auto;
+        overflow: visible;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+
+    .home.is-editing .match-sheet .club-menu {
+        position: static;
+    }
+
+    .home.is-editing .match-sheet .club-picker.is-open .club-menu {
+        max-height: min(200px, 40dvh);
+        overscroll-behavior-y: contain;
+    }
+}

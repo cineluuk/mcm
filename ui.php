@@ -79,7 +79,7 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     <title>{$safe}</title>
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=377">
+    <link rel="stylesheet" href="/css/app.css?v=378">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
