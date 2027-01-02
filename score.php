@@ -117,8 +117,8 @@ echo graphic_font_face_css($storageSlug, $kind);
     </script>
     <script src="/js/players.js?v=30"></script>
     <script src="/js/save-graphic.js?v=8"></script>
-    <script src="/js/photo-gesture.js?v=9"></script>
-    <script src="/js/graphic-text.js?v=21"></script>
+    <script src="/js/photo-gesture.js?v=10"></script>
+    <script src="/js/graphic-text.js?v=23"></script>
     <script src="/js/score.js?v=29"></script>
 <?php endif; ?>
 </div>

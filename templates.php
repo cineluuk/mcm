@@ -48,6 +48,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: /templates.php?' . http_build_query(['kind' => $kind, 'format' => $shownFormat]), true, 302);
             exit;
         }
+    } elseif (in_array($_POST['action'] ?? '', ['save_custom_font', 'clear_custom_font'], true)) {
+        if ($_POST['action'] === 'save_custom_font') {
+            $result = save_graphic_custom_font($storageSlug, $kind);
+            if (!empty($result['saved'])) {
+                $result['url'] = graphic_custom_font_url($storageSlug, $kind);
+            }
+        } else {
+            $file = graphic_custom_font_file($storageSlug, $kind);
+            $result = $file === null || @unlink($file) ? ['ok' => true] : ['error' => t('font_save_fail')];
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($result, JSON_UNESCAPED_UNICODE);
+        exit;
     } elseif (in_array((string) ($_POST['action'] ?? ''), ['save_captain_mark', 'save_sub_captain_mark'], true)) {
         $savedMark = $kind === 'lineup' ? save_graphic_captain_mark($storageSlug, $_POST['action'] === 'save_sub_captain_mark') : ['error' => t('captain_mark_fail')];
         header('Content-Type: application/json; charset=utf-8');
@@ -199,6 +212,14 @@ $samples = [
                     <?php endforeach; ?>
                 </select>
             </label>
+            <div class="template-preview-zoom" hidden>
+                <p class="template-slider-caption<?= $hasOwnImage ? '' : ' is-disabled' ?>"><?= h(t('preview_image_size')) ?></p>
+                <label class="template-slider<?= $hasOwnImage ? '' : ' is-disabled' ?>">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"></rect><circle cx="9" cy="11" r="1.4" fill="currentColor"></circle><path d="M7 16l3.2-3.2 2.2 2.2L16 11l3 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                    <input class="template-zoom" type="range" min="0" max="100" step="1" value="50" aria-label="<?= h(t('preview_image_size')) ?>"<?= $hasOwnImage ? '' : ' disabled' ?>>
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.8"></circle><path d="M16 16l4 4M11 8v6M8 11h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+                </label>
+            </div>
             </div>
             <div class="template-preview">
             <div class="template-preview-frame" style="--template-width:<?= (int) $frame['width'] ?>;--template-height:<?= (int) $frame['height'] ?>">
@@ -218,7 +239,7 @@ $samples = [
                     <button type="button" data-part="minute" aria-pressed="false"><?= h(t('goal_part_minute')) ?></button>
                 </div>
                 <label class="template-title-text" hidden>
-                    <input type="text" maxlength="40" value="<?= h((string) ($style['parts']['title']['text'] ?? '')) ?>" aria-label="<?= h(t('score_part_title')) ?>">
+                    <textarea rows="2" maxlength="40" aria-label="<?= h(t('score_part_title')) ?>"><?= h((string) ($style['parts']['title']['text'] ?? '')) ?></textarea>
                 </label>
                 <?php elseif ($kind === 'pause' || $kind === 'final'): ?>
                 <div class="template-parts is-scoreboard" role="group">
@@ -228,7 +249,7 @@ $samples = [
                     <button type="button" data-part="minute" aria-pressed="false"><?= h(t('goal_part_minute')) ?></button>
                 </div>
                 <label class="template-title-text" hidden>
-                    <input type="text" maxlength="40" value="<?= h((string) ($style['parts']['title']['text'] ?? '')) ?>" aria-label="<?= h(t('score_part_title')) ?>">
+                    <textarea rows="2" maxlength="40" aria-label="<?= h(t('score_part_title')) ?>"><?= h((string) ($style['parts']['title']['text'] ?? '')) ?></textarea>
                 </label>
                 <?php elseif ($kind === 'lineup'): ?>
                 <div class="template-parts is-scoreboard" role="group">
@@ -238,7 +259,7 @@ $samples = [
                     <button type="button" data-part="captain" aria-pressed="false"><?= h(t('lineup_part_captain')) ?></button>
                 </div>
                 <label class="template-title-text" hidden>
-                    <input type="text" maxlength="40" value="<?= h((string) ($style['parts']['title']['text'] ?? '')) ?>" aria-label="<?= h(t('score_part_title')) ?>">
+                    <textarea rows="2" maxlength="40" aria-label="<?= h(t('score_part_title')) ?>"><?= h((string) ($style['parts']['title']['text'] ?? '')) ?></textarea>
                 </label>
                 <label class="lineup-check">
                     <input id="lineup-subs" name="different_subs" type="checkbox" value="1" aria-controls="lineup-sub-parts lineup-sub-layout"<?= !empty($style['differentSubs']) ? ' checked' : '' ?>>
@@ -259,10 +280,11 @@ $samples = [
                             <option value="custom"<?= $fontKey === 'custom' ? ' selected' : '' ?>><?= h(t('custom_font')) ?></option>
                         <?php endif; ?>
                     </select>
-                    <label class="template-icon-btn" aria-label="<?= h(t('upload_font')) ?>">
+                    <label class="template-icon-btn template-font-picker" aria-label="<?= h(t('upload_font')) ?>">
                         <input class="template-font-file" name="custom_font" type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2">
-                        <span aria-hidden="true">Aa+</span>
+                        <span aria-hidden="true" data-font-feedback>Aa+</span>
                     </label>
+                    <button class="template-icon-btn template-font-remove" type="button"<?= $hasCustom ? '' : ' hidden' ?>><?= h(t('remove_custom_font')) ?></button>
                     <input name="color" type="color" value="<?= h($style['color']) ?>" aria-label="<?= h(t('color')) ?>">
                     <input data-outline-color type="color" value="#000000" aria-label="<?= h(t('text_outline_color')) ?>" title="<?= h(t('text_outline_color')) ?>" hidden>
                 </div>
@@ -334,14 +356,11 @@ $samples = [
                                 </label>
                             </div>
                             <div class="template-captain-mark template-number-mark" id="lineup-number-mark" hidden>
-                                <button class="template-mark-btn template-number-btn<?= empty($style['numberMarkUrl']) ? '' : ' is-remove' ?>" type="button" data-upload="<?= h(t('mark_upload')) ?>" data-remove="<?= h(t('mark_remove')) ?>"><?= h(empty($style['numberMarkUrl']) ? t('mark_upload') : t('mark_remove')) ?></button>
+                                <button class="template-mark-btn template-number-btn<?= empty($style['numberMarkUrl']) ? '' : ' is-remove' ?>" type="button" data-upload="<?= h(t('number_mark_upload')) ?>" data-remove="<?= h(t('number_mark_reset')) ?>"><?= h(empty($style['numberMarkUrl']) ? t('number_mark_upload') : t('number_mark_reset')) ?></button>
                                 <input class="template-number-file" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="<?= h(t('mark_upload')) ?>">
                                 <p class="template-captain-hint"><?= h(t('number_mark_size')) ?></p>
                             </div>
-                            <label class="template-lineup-control">
-                                <span><?= h(t('number_column_spacing')) ?></span>
-                                <input type="range" name="lineupNumberOffset" min="-150" max="150" value="<?= (int) $style['lineupNumberOffset'] ?>">
-                            </label>
+                            <input type="hidden" name="lineupNumberOffset" value="<?= (int) $style['lineupNumberOffset'] ?>">
                         </details>
                     </section>
                     <section class="lineup-settings" id="lineup-sub-layout"<?= empty($style['differentSubs']) ? ' hidden' : '' ?>>
@@ -370,10 +389,7 @@ $samples = [
                                 <option value="hide"<?= $style['subNumberMode'] === 'hide' ? ' selected' : '' ?>><?= h(t('sub_numbers_hide')) ?></option>
                             </select>
                         </label>
-                        <label class="template-lineup-control">
-                            <span><?= h(t('number_column_spacing')) ?></span>
-                            <input type="range" name="subLineupNumberOffset" min="-150" max="150" value="<?= (int) $style['subLineupNumberOffset'] ?>">
-                        </label>
+                        <input type="hidden" name="subLineupNumberOffset" value="<?= (int) $style['subLineupNumberOffset'] ?>">
                         <div class="template-captain-mark" data-captain-tools="sub">
                             <button class="template-mark-btn template-captain-btn<?= empty($style['subCaptainMarkUrl']) ? '' : ' is-remove' ?>" type="button" data-upload="<?= h(t('sub_captain_mark_upload')) ?>" data-remove="<?= h(t('mark_remove')) ?>"><?= h(empty($style['subCaptainMarkUrl']) ? t('sub_captain_mark_upload') : t('mark_remove')) ?></button>
                             <input class="template-captain-file" type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="<?= h(t('sub_captain_mark_upload')) ?>">
@@ -409,7 +425,7 @@ $samples = [
                                 <span class="file-pick-btn"><?= h(t('upload')) ?></span>
                                 <input type="file" name="sponsor_file[<?= $slot ?>]" accept="image/png,image/jpeg,image/webp" aria-label="<?= h(t('sponsor_slot', ['n' => $slot]) . ' · ' . t('upload')) ?>">
                             </label>
-                            <button type="button" class="template-icon-btn" data-logo-remove><?= h(t('delete')) ?></button>
+                            <button type="button" class="template-icon-btn btn-danger" data-logo-remove<?= empty($logo['url']) ? ' hidden' : '' ?>><?= h(t('delete')) ?></button>
                         </div>
                         <label class="template-lineup-control">
                             <span><?= h(t('sponsor_width')) ?> <output data-logo-size-output></output></span>
@@ -418,12 +434,6 @@ $samples = [
                     </div>
                     <?php endfor; ?>
                 </details>
-                <p class="template-slider-caption<?= $hasOwnImage ? '' : ' is-disabled' ?>"><?= h(t('preview_image_size')) ?></p>
-                <label class="template-slider<?= $hasOwnImage ? '' : ' is-disabled' ?>">
-                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"></rect><circle cx="9" cy="11" r="1.4" fill="currentColor"></circle><path d="M7 16l3.2-3.2 2.2 2.2L16 11l3 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                    <input class="template-zoom" type="range" min="0" max="100" step="1" value="50" aria-label="<?= h(t('preview_image_size')) ?>"<?= $hasOwnImage ? '' : ' disabled' ?>>
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.8"></circle><path d="M16 16l4 4M11 8v6M8 11h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
-                </label>
             </div>
             <div class="template-actions">
                 <button class="btn" type="submit"><?= h(t('save')) ?></button>
@@ -434,7 +444,7 @@ $samples = [
 <?php endforeach; ?>
 </div>
 </div>
-<script src="/js/graphic-text.js?v=21"></script>
+<script src="/js/graphic-text.js?v=23"></script>
 <script>
 function templatePartLabelFits(button) {
     return button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight;
@@ -600,7 +610,7 @@ function initTemplateForm(form) {
     });
     var scoreParts = kind === 'goal' || kind === 'pause' || kind === 'final';
     var styleParts = (kind === 'pause' || kind === 'final' || kind === 'goal') ? ['title', 'score', 'scorer', 'minute'] : (kind === 'lineup' ? ['title', 'number', 'name', 'captain', 'subNumber', 'subName'] : []);
-    var titleTextField = form.querySelector('.template-title-text input');
+    var titleTextField = form.querySelector('.template-title-text textarea');
     var titleTextWrap = form.querySelector('.template-title-text');
     var titleHidden = form.querySelector('input[name="part[title][text]"]');
     var usesParts = styleParts.length > 0;
@@ -708,6 +718,18 @@ function initTemplateForm(form) {
     });
     var markCheckIcon = '<svg class="shot-check" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13"></circle><path d="M9.5 16.5l4.2 4.2 8.8-9.2"></path></svg>';
     var markFailIcon = '<svg class="shot-fail" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13"></circle><path d="M11 11l10 10"></path><path d="M21 11L11 21"></path></svg>';
+
+    function markError(button, message) {
+        var note = button.parentNode.querySelector('.template-mark-error');
+        if (!note) {
+            note = document.createElement('p');
+            note.className = 'form-error template-mark-error';
+            note.setAttribute('role', 'alert');
+            button.parentNode.appendChild(note);
+        }
+        note.textContent = message || '';
+        note.hidden = !message;
+    }
 
     function setMarkButton(button, hasMark) {
         if (!button) {
@@ -1055,6 +1077,7 @@ function initTemplateForm(form) {
         if (zoomSlider) {
             var zoomReady = on && img.naturalWidth > 0;
             zoomSlider.disabled = !zoomReady;
+            zoomSlider.closest('.template-preview-zoom').hidden = !zoomReady;
             if (!zoomReady) {
                 zoomSlider.value = '50';
             }
@@ -1805,8 +1828,6 @@ function initTemplateForm(form) {
         var separate = subsBox.checked;
         subParts.hidden = !separate;
         subLayoutPanel.hidden = !separate;
-        form.elements.namedItem('lineupNumberOffset').closest('label').hidden = lineupIsInline(false) || !lineupNumbers(false);
-        form.elements.namedItem('subLineupNumberOffset').closest('label').hidden = lineupIsInline(true) || !lineupNumbers(true);
     }
 
     function lineupSubCaptainScale() {
@@ -2046,11 +2067,13 @@ function initTemplateForm(form) {
                 return response.json();
             }).then(function (body) {
                 if (!body.ok || (file && !body.url)) {
-                    throw new Error('captain mark request failed');
+                    throw new Error(body.error || '');
                 }
+                markError(button, '');
                 loadMark(body.url || '');
                 showMarkResult(button, true, !!url);
-            }).catch(function () {
+            }).catch(function (error) {
+                markError(button, error.message);
                 showMarkResult(button, false, !!url);
             });
         }
@@ -2064,9 +2087,9 @@ function initTemplateForm(form) {
         });
         field.addEventListener('change', function () {
             var file = field.files[0];
-            field.value = '';
             if (file) {
                 updateMark(file);
+                field.value = '';
             }
         });
         if (url) {
@@ -2078,36 +2101,99 @@ function initTemplateForm(form) {
         initCaptainUpload(form.querySelector('[data-captain-tools="sub"]'), true);
     }
 
-    if (fontFile) {
-        fontFile.addEventListener('change', function () {
-            var chosen = fontFile.files && fontFile.files[0];
-            if (!chosen) {
-                return;
+    var fontPicker = form.querySelector('.template-font-picker');
+    var fontFeedback = fontPicker.querySelector('[data-font-feedback]');
+    var fontRemove = form.querySelector('.template-font-remove');
+    var fontTimer = 0;
+
+    function fontResult(ok) {
+        clearTimeout(fontTimer);
+        fontPicker.classList.remove('is-saving', 'is-saved', 'is-failed');
+        fontPicker.classList.add(ok ? 'is-saved' : 'is-failed');
+        fontFeedback.innerHTML = ok ? markCheckIcon : markFailIcon;
+        fontTimer = setTimeout(function () {
+            fontPicker.classList.remove('is-saved', 'is-failed');
+            fontFeedback.textContent = 'Aa+';
+        }, 4000);
+    }
+
+    async function updateCustomFont(file) {
+        var body = new FormData();
+        body.set('csrf', form.elements.namedItem('csrf').value);
+        body.set('kind', kind);
+        body.set('ratio', ratioField.value);
+        body.set('action', file ? 'save_custom_font' : 'clear_custom_font');
+        if (file) {
+            body.set('custom_font', file);
+        }
+        var save = form.querySelector('button[type="submit"]');
+        fontPicker.classList.add('is-saving');
+        fontRemove.disabled = true;
+        formatSelect.disabled = true;
+        fontFile.disabled = true;
+        save.disabled = true;
+        try {
+            var loaded = null;
+            if (file) {
+                loaded = await new FontFace(customFamily, await file.arrayBuffer()).load();
             }
-            var url = URL.createObjectURL(chosen);
-            var face = new FontFace(customFamily, 'url("' + url + '")');
-            face.load().then(function (loaded) {
-                if (previewFontFace) {
-                    document.fonts.delete(previewFontFace);
-                }
-                previewFontFace = loaded;
+            var response = await fetch('/templates.php', {
+                method: 'POST', body: body, headers: { 'X-Requested-With': 'fetch' }
+            });
+            var result = await response.json();
+            if (!response.ok || !result.ok || (file && !result.url)) {
+                throw new Error(result.error || 'font');
+            }
+            if (previewFontFace) {
+                document.fonts.delete(previewFontFace);
+            }
+            previewFontFace = loaded;
+            var option = font.querySelector('option[value="custom"]');
+            if (loaded) {
                 document.fonts.add(loaded);
-                var option = font.querySelector('option[value="custom"]');
                 if (!option) {
-                    option = document.createElement('option');
-                    option.value = 'custom';
-                    option.textContent = customLabel;
-                    font.appendChild(option);
+                    font.add(new Option(customLabel, 'custom'));
+                }
+                if (!selectedPart && stylePartField) {
+                    loadPartToToolbar(stylePartField.value);
                 }
                 font.value = 'custom';
                 syncSelectedPart();
-                draw();
-            }).catch(function () {
-            }).finally(function () {
-                URL.revokeObjectURL(url);
-            });
-        });
+            } else if (option) {
+                option.remove();
+                var fallback = font.options[0].value;
+                styleParts.forEach(function (part) {
+                    var field = partField(part, 'font');
+                    if (field.value === 'custom') {
+                        field.value = fallback;
+                    }
+                });
+                if (selectedPart) {
+                    font.value = partField(selectedPart, 'font').value;
+                }
+            }
+            fontRemove.hidden = !loaded;
+            markTouched();
+            draw();
+            fontResult(true);
+        } catch (error) {
+            fontResult(false);
+        } finally {
+            fontRemove.disabled = false;
+            formatSelect.disabled = false;
+            fontFile.disabled = false;
+            save.disabled = false;
+        }
     }
+
+    fontFile.addEventListener('change', function () {
+        var chosen = fontFile.files[0];
+        fontFile.value = '';
+        if (chosen) {
+            updateCustomFont(chosen);
+        }
+    });
+    fontRemove.addEventListener('click', function () { updateCustomFont(null); });
 
     if (testFile) {
         testFile.addEventListener('change', function () {
@@ -2216,6 +2302,7 @@ function initTemplateForm(form) {
     if (numberMarkBtn && numberMarkFile) {
         numberMarkBtn.addEventListener('click', function () {
             if (numberMarkUrl) {
+                numberMarkBtn.disabled = true;
                 var data = new FormData();
                 data.append('csrf', form.querySelector('input[name="csrf"]').value);
                 data.append('kind', 'lineup');
@@ -2234,6 +2321,7 @@ function initTemplateForm(form) {
                             throw new Error('number mark clear failed');
                         }
                         setNumberMark('');
+                        showMarkResult(numberMarkBtn, true, false);
                     });
                 }).catch(function () {
                     showMarkResult(numberMarkBtn, false, true);
@@ -2244,7 +2332,6 @@ function initTemplateForm(form) {
         });
         numberMarkFile.addEventListener('change', function () {
             var chosen = numberMarkFile.files && numberMarkFile.files[0];
-            numberMarkFile.value = '';
             if (!chosen) {
                 return;
             }
@@ -2254,6 +2341,8 @@ function initTemplateForm(form) {
             data.append('ratio', ratioField.value);
             data.append('action', 'save_number_mark');
             data.append('number_mark', chosen);
+            numberMarkFile.value = '';
+            numberMarkBtn.disabled = true;
             fetch('/templates.php', {
                 method: 'POST',
                 body: data,
@@ -2266,11 +2355,13 @@ function initTemplateForm(form) {
                     if (!response.ok || !body.ok || !body.url) {
                         throw new Error('number mark failed');
                     }
+                    markError(numberMarkBtn, '');
                     setNumberMark(body.url);
                     showMarkResult(numberMarkBtn, true, true);
                 });
-            }).catch(function () {
-                showMarkResult(numberMarkBtn, false, false);
+            }).catch(function (error) {
+                markError(numberMarkBtn, error.message);
+                showMarkResult(numberMarkBtn, false, !!numberMarkUrl);
             });
         });
     }

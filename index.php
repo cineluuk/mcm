@@ -225,7 +225,7 @@ function team_picker(string $name, string $label, string $selected, string $sele
         <input type="hidden" name="<?= $id ?>" id="<?= $id ?>" value="<?= h($selected) ?>">
         <div class="club-trigger" id="<?= $id ?>-trigger">
             <img class="club-mini" alt=""<?= $selectedLogo === '' ? ' hidden' : ' src="' . h($selectedLogo) . '"' ?>>
-            <input class="club-query" id="<?= $id ?>-search" type="text" value="<?= $selected !== '' ? h($selected) : '' ?>" placeholder="<?= h(t('choose_club')) ?>" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="<?= h($label) ?>" aria-autocomplete="list" aria-controls="<?= $id ?>-menu" aria-expanded="false" aria-haspopup="listbox" readonly>
+            <input class="club-query" id="<?= $id ?>-search" type="text" value="<?= $selected !== '' ? h($selected) : '' ?>" placeholder="<?= h(t('choose_match_club')) ?>" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="<?= h($label) ?>" aria-autocomplete="list" aria-controls="<?= $id ?>-menu" aria-expanded="false" aria-haspopup="listbox" readonly>
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"></path></svg>
         </div>
         <div class="club-menu" id="<?= $id ?>-menu" role="listbox" hidden>
@@ -379,8 +379,8 @@ function render_home_calendar(array $calendar): void
                 $actions = [
                     ['/lineup.php?id=' . $id, t('lineup'), $people],
                     ['/goal.php?id=' . $id, t('goal'), $ball],
-                    ['/score.php?id=' . $id . '&kind=pause', t('halftime'), '<span class="orb-num">45</span>'],
-                    ['/score.php?id=' . $id . '&kind=final', t('fulltime'), '<span class="orb-num">90</span>'],
+                    ['/score.php?id=' . $id . '&kind=pause', t('calendar_halftime'), '<span class="orb-num">45</span>'],
+                    ['/score.php?id=' . $id . '&kind=final', t('calendar_fulltime'), '<span class="orb-num">90</span>'],
                 ];
                 foreach ($actions as $action) {
                     if ($onDay) {
@@ -514,7 +514,7 @@ window.MCM_CSRF = <?= json_encode(csrf_token(), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.MCM_PHOTO_SAVED = <?= json_encode((string) ((int) ($_GET['saved'] ?? 0) ?: ''), JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (string) $user['club'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 </script>
-<script src="/js/home.js?v=105"></script>
+<script src="/js/home.js?v=106"></script>
 <script src="/js/when.js?v=9"></script>
 <script>
 (function () {
@@ -552,8 +552,11 @@ window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (st
         home.classList.toggle('is-editing', open);
         opener.classList.toggle('is-open', open);
         opener.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (!open && homeTitle) {
-            homeTitle.textContent = i18n.calendar || 'Spielkalender';
+        if (!open) {
+            if (homeTitle) {
+                homeTitle.textContent = i18n.calendar || 'Spielkalender';
+            }
+            document.getElementById('calendar').dispatchEvent(new Event('mcm:calendar-shown'));
         }
         if (open && window.MCMWhen) {
             window.MCMWhen.sync();
@@ -575,7 +578,7 @@ window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (st
         var caption = picker.querySelector('.club-query');
         field.value = clubName || '';
         caption.value = clubName || '';
-        caption.placeholder = clubName ? '' : (i18n.choose_club || 'Verein wählen');
+        caption.placeholder = clubName ? '' : (i18n.choose_match_club || 'Verein wählen');
         caption.readOnly = true;
         picker.classList.remove('is-open', 'is-searching');
         picker.querySelector('.club-menu').hidden = true;
@@ -759,7 +762,7 @@ window.MCM_CLUB = <?= json_encode(swiss_team_name((string) $user['club']) ?? (st
         function showClosedValue() {
             search.readOnly = true;
             search.value = field.value;
-            search.placeholder = field.value !== '' ? '' : (i18n.choose_club || 'Verein wählen');
+            search.placeholder = field.value !== '' ? '' : (i18n.choose_match_club || 'Verein wählen');
             search.setAttribute('aria-expanded', 'false');
             logo.hidden = field.value === '' || !logo.getAttribute('src');
             picker.classList.remove('is-searching');

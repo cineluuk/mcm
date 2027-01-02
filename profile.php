@@ -23,6 +23,7 @@ if (!empty($_SESSION['lut_flash']) && is_string($_SESSION['lut_flash'])) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
+    $ajax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch';
 
     if ($action === 'language') {
         $pick = strtolower(trim((string) ($_POST['lang'] ?? '')));
@@ -70,7 +71,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $lutError = t('form_again');
         } else {
             $lutError = remove_club_lut((string) $user['club']);
-            $ajax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch';
             if ($ajax) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['ok' => $lutError === '', 'error' => $lutError], JSON_UNESCAPED_UNICODE);
@@ -82,7 +82,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'player-delete') {
-        $ajax = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'fetch';
         if (!csrf_ok()) {
             $playerError = t('form_again');
         } else {
@@ -114,9 +113,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? add_club_player((string) $user['club'], $playerName, $playerNumber, $playerPhoto)
                 : update_club_player((string) $user['club'], $playerId, $playerName, $playerNumber, $playerPhoto);
             if ($playerError === '') {
+                if ($ajax) {
+                    header('Content-Type: application/json; charset=utf-8');
+                    echo json_encode(['ok' => true, 'players' => club_players((string) $user['club'])], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
                 header('Location: /profile.php?saved=player#player-db', true, 302);
                 exit;
             }
+        }
+        if ($ajax) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'error' => $playerError], JSON_UNESCAPED_UNICODE);
+            exit;
         }
     } elseif ($action === 'password') {
         $current = (string) ($_POST['password_current'] ?? '');
@@ -184,10 +193,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $lang = current_lang();
 
 $languages = [
-    'de' => ['Deutsch/German/Tedesco', '🇩🇪'],
-    'fr' => ['Français/French/Francese', '🇫🇷'],
-    'it' => ['Italiano/Italian/Italienisch', '🇮🇹'],
-    'en' => ['English/Englisch/Inglese', '🇬🇧'],
+    'de' => ['Deutsch', '🇩🇪'],
+    'fr' => ['Français', '🇫🇷'],
+    'it' => ['Italiano', '🇮🇹'],
+    'en' => ['English', '🇬🇧'],
 ];
 $currentLanguage = $languages[$lang] ?? $languages['de'];
 
@@ -428,7 +437,7 @@ if ($editingPlayerId !== '') {
 <script>
 window.MCM_PLAYERS = <?= script_json($squad) ?>;
 </script>
-<script src="/js/players.js?v=30"></script>
+<script src="/js/players.js?v=31"></script>
 <script>
 (function () {
     var picker = document.getElementById('lang-picker');

@@ -341,6 +341,23 @@ foreach (mcm_allowed_langs() as $code) {
         });
     }
 
+    function warmFirstClubIcons() {
+        Array.from(menu.querySelectorAll('img[data-club-icon]')).slice(0, 5).forEach(function (img) {
+            if (!img.hasAttribute('src')) {
+                img.fetchPriority = 'low';
+                img.src = img.dataset.clubIcon;
+            }
+        });
+    }
+
+    window.addEventListener('load', function () {
+        if ('requestIdleCallback' in window) {
+            window.requestIdleCallback(warmFirstClubIcons, { timeout: 1500 });
+        } else {
+            window.setTimeout(warmFirstClubIcons, 150);
+        }
+    }, { once: true });
+
     function preloadClubLogo(src) {
         if (!src) {
             return;

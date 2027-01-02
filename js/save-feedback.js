@@ -58,11 +58,14 @@
         if (!button || !button.dataset.label) {
             return;
         }
+        window.clearTimeout(timers.get(button));
         button.classList.remove('is-saving', 'is-saved', 'is-failed');
         button.innerHTML = button.dataset.label;
         button.disabled = false;
         button.removeAttribute('aria-label');
     }
+
+    window.mcmResetSaveFeedback = restoreButton;
 
     window.mcmSaveProgress = function (button, ratio) {
         if (!button) {
@@ -182,6 +185,9 @@
             }
             return url.pathname.indexOf('photos.php') !== -1 ? '/' : url.href;
         }
+        if (url.pathname === '/profile.php' && ['player', 'player-deleted'].includes(url.searchParams.get('saved'))) {
+            url.hash = 'player-db';
+        }
         if (url.searchParams.get('saved') || url.searchParams.get('upload') === 'ok') {
             return url.href;
         }
@@ -267,7 +273,7 @@
                 }, 4000);
                 return;
             }
-            if (!form.dispatchEvent(new CustomEvent('mcm-save-success', { cancelable: true }))) {
+            if (!form.dispatchEvent(new CustomEvent('mcm-save-success', { cancelable: true, detail: json }))) {
                 return;
             }
             if (stay) {

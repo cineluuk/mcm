@@ -74,11 +74,21 @@ function save_club_lut(string $club, array $file): string
 
     $cube = club_lut_cube_path($slug);
     $hald = club_lut_hald_path($slug);
-    if (is_file($hald)) {
-        unlink($hald);
-    }
-    if (!copy((string) $file['tmp_name'], $cube)) {
-        return t('lut_save_fail');
+    $cubeTemp = tempnam($dir, '.cube-');
+    $haldTemp = tempnam($dir, '.hald-');
+    try {
+        if ($cubeTemp === false || $haldTemp === false || !copy((string) $file['tmp_name'], $cubeTemp)
+            || !function_exists('imagecreatetruecolor') || !write_cube_hald($parsed, $haldTemp)
+            || !chmod($cubeTemp, 0644) || !chmod($haldTemp, 0644)
+            || !rename($cubeTemp, $cube) || !rename($haldTemp, $hald)) {
+            return t('lut_save_fail');
+        }
+    } finally {
+        foreach ([$cubeTemp, $haldTemp] as $temp) {
+            if (is_string($temp) && is_file($temp)) {
+                unlink($temp);
+            }
+        }
     }
     file_put_contents($dir . '/' . $slug . '.txt', $original);
 
@@ -103,21 +113,54 @@ function apply_club_lut(string $jpg, string $club): void
 {
     $slug = club_lut_slug($club);
     $hald = $slug !== '' ? club_lut_hald_path($slug) : '';
-    if ($hald === '' || !is_file($jpg) || !is_file($hald) || !class_exists('Imagick')) {
+    if ($hald === '' || !is_file($jpg) || !is_file($hald)) {
         return;
     }
 
-    try {
-        $image = new Imagick($jpg);
-        $clut = new Imagick($hald);
-        $image->haldClutImage($clut);
-        $image->setImageFormat('jpeg');
-        $image->setImageCompressionQuality(90);
-        $image->writeImage($jpg);
-        $image->clear();
-        $clut->clear();
-    } catch (Throwable $error) {
+    if (class_exists('Imagick')) {
+        try {
+            $image = new Imagick($jpg);
+            $clut = new Imagick($hald);
+            if ($image->haldClutImage($clut)) {
+                $image->setImageFormat('jpeg');
+                $image->setImageCompressionQuality(90);
+                if ($image->writeImage($jpg)) {
+                    return;
+                }
+            }
+        } catch (Throwable $error) {
+            // Continue with GD on hosts where Imagick cannot apply the HALD.
+        }
+    }
+
+    if (!function_exists('imagecreatefromjpeg') || !function_exists('imagecreatefrompng')) {
         return;
+    }
+    $source = @imagecreatefromjpeg($jpg);
+    $clut = @imagecreatefrompng($hald);
+    if ($source === false || $clut === false || imagesx($clut) !== 512 || imagesy($clut) !== 512) {
+        return;
+    }
+    $width = imagesx($source);
+    $height = imagesy($source);
+    $map = [];
+    for ($y = 0; $y < 512; $y++) {
+        for ($x = 0; $x < 512; $x++) {
+            $map[] = imagecolorat($clut, $x, $y);
+        }
+    }
+    for ($y = 0; $y < $height; $y++) {
+        for ($x = 0; $x < $width; $x++) {
+            $rgb = imagecolorat($source, $x, $y);
+            $index = (($rgb >> 18) & 63) + (($rgb >> 10) & 63) * 64 + (($rgb >> 2) & 63) * 4096;
+            imagesetpixel($source, $x, $y, $map[$index]);
+        }
+    }
+    $temp = tempnam(dirname($jpg), '.phone-lut-');
+    if ($temp !== false) {
+        if (!imagejpeg($source, $temp, 90) || !rename($temp, $jpg)) {
+            @unlink($temp);
+        }
     }
 }
 

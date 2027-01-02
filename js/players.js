@@ -714,7 +714,19 @@
             if (leaveAfterSave) {
                 event.preventDefault();
                 window.setTimeout(function () { location.assign(profileBack.href); }, 1200);
+                return;
             }
+            if (!Array.isArray(event.detail && event.detail.players)) {
+                return;
+            }
+            event.preventDefault();
+            squad = sortPlayers(event.detail.players);
+            window.MCM_PLAYERS = squad;
+            window.setTimeout(function () {
+                window.mcmResetSaveFeedback(playerSave);
+                delete playerSave.dataset.label;
+                closePlayerForm();
+            }, 1200);
         });
     }
     if (playerDelete && playerForm) {

@@ -61,7 +61,7 @@
             message: message,
             cancelLabel: cancelLabel,
             okLabel: okLabel,
-            danger: false,
+            danger: extra.danger === true,
             save: extra.save === true,
             onCancel: onCancel,
             onOk: onOk

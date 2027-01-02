@@ -346,7 +346,15 @@ upload_gallery() {
         log "Kein FTP konfiguriert. JPG bleibt nur auf dem VPS."
         return 1
     }
-    if ! lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "cd $remote_dir; put '$src'; bye"; then
+    # Publish the final JPG only after a complete transfer to the web host.
+    if ! lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" -e "
+        set cmd:fail-exit yes;
+        set xfer:use-temp-file yes;
+        set xfer:temp-file-name '.camera-*.part';
+        cd '$remote_dir';
+        put '$src';
+        bye
+    "; then
         return 1
     fi
     if gallery_has_file "$src"; then

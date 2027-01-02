@@ -288,8 +288,8 @@
                     photoAction(id, onDay) +
                     action(id, '/lineup.php?id=' + id, i18n.lineup || 'Aufstellung', peopleIcon(), onDay) +
                     action(id, '/goal.php?id=' + id, i18n.goal || 'Tor', ballIcon(), onDay) +
-                    action(id, '/score.php?id=' + id + '&kind=pause', i18n.halftime || 'Halbzeit', '<span class="orb-num">45</span>', onDay) +
-                    action(id, '/score.php?id=' + id + '&kind=final', i18n.fulltime || 'Endstand', '<span class="orb-num">90</span>', onDay) +
+                    action(id, '/score.php?id=' + id + '&kind=pause', i18n.calendar_halftime || 'Halbzeit', '<span class="orb-num">45</span>', onDay) +
+                    action(id, '/score.php?id=' + id + '&kind=final', i18n.calendar_fulltime || 'Endstand', '<span class="orb-num">90</span>', onDay) +
                     '</div>';
                 html += '<div class="match">' + body + '</div>';
             } else {
@@ -411,6 +411,9 @@
     }
 
     function placeLive() {
+        if (!calendar.getClientRects().length) {
+            return;
+        }
         if (window.matchMedia('(max-width: 1100px)').matches) {
             calendar.querySelectorAll('.match .live[style]').forEach(function (live) {
                 live.style.removeProperty('top');
@@ -507,6 +510,12 @@
         refreshLive();
         placeLive();
     }, 20000);
+    calendar.addEventListener('mcm:calendar-shown', function () {
+        window.requestAnimationFrame(function () {
+            refreshLive();
+            placeLive();
+        });
+    });
 
     function markFailed(shot) {
         if (!shot) {

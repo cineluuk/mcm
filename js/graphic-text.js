@@ -52,7 +52,7 @@
         return Number(style.outlineWidth) || Math.max(2, paintSize * 0.065);
     }
 
-    function paintGlyph(ctx, text, x, y, style, paintSize) {
+    function paintGlyph(ctx, text, x, y, style, paintSize, baselineOffset = 0) {
         ctx.save();
         if (style && style.italic) {
             ctx.translate(x, y);
@@ -60,6 +60,7 @@
             x = 0;
             y = 0;
         }
+        y += baselineOffset;
         var outline = style && style.outlineColor;
         if (/^#[0-9a-fA-F]{6}$/.test(outline)) {
             ctx.lineJoin = 'round';
@@ -82,9 +83,16 @@
         var textAlign = align(style);
         var gap = lineGap || 1.15;
         ctx.textAlign = textAlign;
-        ctx.textBaseline = 'top';
+        // The canvas top baseline varies by browser. Place the alphabetic
+        // baseline at the font's ascent to preserve the WebKit positions.
+        ctx.textBaseline = 'alphabetic';
         ctx.fillStyle = color(style);
         ctx.font = font(style, paintSize);
+        var ascent = ctx.measureText('H').fontBoundingBoxAscent;
+        if (!Number.isFinite(ascent)) {
+            ctx.textBaseline = 'top';
+            ascent = 0;
+        }
         var widest = 0;
         lines.forEach(function (line) {
             line = style && style.uppercase ? String(line).toUpperCase() : String(line);
@@ -98,7 +106,7 @@
         }
         lines.forEach(function (line) {
             line = style && style.uppercase ? String(line).toUpperCase() : String(line);
-            paintGlyph(ctx, line, origin, y, style, paintSize);
+            paintGlyph(ctx, line, origin, y, style, paintSize, ascent);
             var width = ctx.measureText(line).width;
             if (style && style.underline) {
                 ctx.fillRect(lineLeft(origin, width, textAlign), y + paintSize * 0.92, width, Math.max(2, paintSize * 0.06));
@@ -122,7 +130,9 @@
     }
 
     function titleLeftX(ctx, text, style, paintSize, x) {
-        var width = textWidth(ctx, text, style, paintSize);
+        var width = Math.max.apply(null, String(text || '').split('\n').map(function (line) {
+            return textWidth(ctx, line, style, paintSize);
+        }));
         var textAlign = align(style);
         if (textAlign === 'center') {
             return Number(x) - width / 2;
@@ -134,13 +144,20 @@
     }
 
     function drawTitle(ctx, text, style, paintSize) {
-        var left = titleLeftX(ctx, text, style, paintSize, style && style.x);
         var drawStyle = {};
         Object.keys(style || {}).forEach(function (key) {
             drawStyle[key] = style[key];
         });
         drawStyle.align = 'left';
-        return drawLines(ctx, [text], left, Number(style && style.y) || 0, drawStyle, paintSize);
+        var lines = String(text || '').split('\n');
+        var height = paintSize * 1.15;
+        var widest = 0;
+        lines.forEach(function (line, index) {
+            var left = titleLeftX(ctx, line, style, paintSize, Number(style && style.x) || 0);
+            var result = drawLines(ctx, [line], left, (Number(style && style.y) || 0) + index * height, drawStyle, paintSize);
+            widest = Math.max(widest, result.widest);
+        });
+        return { widest: widest, height: lines.length * height };
     }
 
     function textWidth(ctx, text, style, paintSize) {

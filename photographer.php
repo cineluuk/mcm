@@ -127,6 +127,7 @@ function photographer_pdf_build(string $club, array $groups, ?string $crestFile)
 
     $rowH = 44.0;
     $titleH = 28.0;
+    $groupGap = 10.0;
     $cardX = 54.0;
     $cardW = 487.0;
     $padTop = 22.0;
@@ -138,7 +139,8 @@ function photographer_pdf_build(string $club, array $groups, ?string $crestFile)
         $titleCount += 1;
         $rowCount += count($group['rows'] ?? []);
     }
-    $cardH = $padTop + $padBottom + $lastRow + (max(0, $rowCount - 1) * $rowH) + ($titleCount * $titleH);
+    $cardH = $padTop + $padBottom + $lastRow + (max(0, $rowCount - 1) * $rowH)
+        + ($titleCount * $titleH) + (max(0, $titleCount - 1) * $groupGap);
     $cardTop = 568.0;
     $cardY = $cardTop - $cardH;
     $commands[] = photographer_pdf_round_rect($cardX, $cardY, $cardW, $cardH, 16, '0.965 0.965 0.965', '0.86 0.86 0.86');
@@ -152,6 +154,7 @@ function photographer_pdf_build(string $club, array $groups, ?string $crestFile)
             $commands[] = '0.86 0.86 0.86 RG';
             $commands[] = '0.6 w';
             $commands[] = sprintf('%.2f %.2f m %.2f %.2f l S', $cardX + 16, $lineY, $cardX + $cardW - 16, $lineY);
+            $y -= $groupGap;
         }
         $title = (string) ($group['title'] ?? '');
         $commands[] = photographer_pdf_text_at($title, $textX, $y + 10, 12, true, '0.18 0.18 0.18', 'left');

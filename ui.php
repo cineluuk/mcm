@@ -79,7 +79,7 @@ function page_start(string $title, bool $back = true, bool $graphicFonts = false
     <title>{$safe}</title>
     <link rel="preload" href="/assets/fonts/bebas-neue-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/fonts.css?v=1">
-    <link rel="stylesheet" href="/css/app.css?v=374">
+    <link rel="stylesheet" href="/css/app.css?v=377">
 </head>
 HTML;
     echo '<body' . club_button_theme_attr() . '>';
@@ -306,8 +306,8 @@ HTML;
     echo '<button class="btn btn-cancel" id="confirm-delete-cancel" type="button">' . h(t('cancel')) . '</button>';
     echo '<button class="btn btn-danger" id="confirm-delete-ok" type="button">' . h(t('delete')) . '</button>';
     echo '</div></div></div>';
-    echo '<script src="/js/save-feedback.js?v=10"></script>';
-    echo '<script src="/js/confirm-delete.js?v=3"></script>';
+    echo '<script src="/js/save-feedback.js?v=11"></script>';
+    echo '<script src="/js/confirm-delete.js?v=4"></script>';
     echo '<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js?v=3");}</script>';
     echo '</div></body></html>';
 }
@@ -1288,11 +1288,11 @@ function receive_phone_photo(string $clubSlug, string $name): array
         return ['error' => t('jpg_png')];
     }
 
+    gallery_normalize_photo($target);
     if ($clubSlug !== '') {
         require_once __DIR__ . '/lut.php';
         apply_club_lut($target, $clubSlug);
     }
-    gallery_normalize_photo($target);
     $published = $dir . '/' . $name;
     if (!@rename($target, $published)) {
         @unlink($target);
@@ -1541,15 +1541,15 @@ function save_graphic_custom_font(string $slug, string $kind): array
     if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
         return ['error' => t('font_save_fail')];
     }
-    foreach (graphic_custom_font_exts() as $old) {
-        $oldFile = $dir . '/' . $slug . '__' . $kind . '.' . $old;
-        if (is_file($oldFile)) {
-            unlink($oldFile);
-        }
-    }
     $target = $dir . '/' . $slug . '__' . $kind . '.' . $ext;
     if (!move_uploaded_file($tmp, $target)) {
         return ['error' => t('font_save_fail')];
+    }
+    foreach (graphic_custom_font_exts() as $old) {
+        $oldFile = $dir . '/' . $slug . '__' . $kind . '.' . $old;
+        if ($old !== $ext && is_file($oldFile)) {
+            unlink($oldFile);
+        }
     }
 
     return ['ok' => true, 'saved' => true];
@@ -1584,51 +1584,9 @@ function delete_graphic_number_mark(string $slug): array
 
 function save_graphic_number_mark(string $slug): array
 {
-    $file = $_FILES['number_mark'] ?? null;
-    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        return ['error' => t('number_mark_fail')];
-    }
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        return ['error' => t('number_mark_fail')];
-    }
-    $size = (int) ($file['size'] ?? 0);
-    if ($size < 16 || $size > 2 * 1024 * 1024) {
-        return ['error' => t('number_mark_too_big')];
-    }
-    $tmp = (string) ($file['tmp_name'] ?? '');
-    $info = @getimagesize($tmp);
-    $image = false;
-    if (is_array($info) && $info[2] === IMAGETYPE_JPEG && function_exists('imagecreatefromjpeg')) {
-        $image = imagecreatefromjpeg($tmp);
-    } elseif (is_array($info) && $info[2] === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
-        $image = imagecreatefrompng($tmp);
-    } elseif (is_array($info) && defined('IMAGETYPE_WEBP') && $info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) {
-        $image = imagecreatefromwebp($tmp);
-    }
-    if ($image === false) {
-        return ['error' => t('jpg_png')];
-    }
-    $width = imagesx($image);
-    $height = imagesy($image);
-    if ($width < 8 || $height < 8 || $width > 2048 || $height > 2048) {
-        imagedestroy($image);
-        return ['error' => t('number_mark_too_big')];
-    }
-    $dir = __DIR__ . '/uploads/templates';
-    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
-        imagedestroy($image);
-        return ['error' => t('number_mark_fail')];
-    }
-    imagealphablending($image, true);
-    imagesavealpha($image, true);
-    $target = $dir . '/' . $slug . '__number.png';
-    $stored = imagepng($image, $target);
-    imagedestroy($image);
-    if (!$stored) {
-        return ['error' => t('number_mark_fail')];
-    }
-
-    return ['ok' => true, 'url' => graphic_number_mark_url($slug)];
+    $target = __DIR__ . '/uploads/templates/' . $slug . '__number.png';
+    $result = save_graphic_mark('number_mark', $target, 'number_mark');
+    return isset($result['error']) ? $result : ['ok' => true, 'url' => graphic_number_mark_url($slug)];
 }
 
 function graphic_captain_mark_path(string $slug, bool $substitute): string
@@ -1665,51 +1623,64 @@ function delete_graphic_captain_mark(string $slug, bool $substitute = false): ar
 
 function save_graphic_captain_mark(string $slug, bool $substitute = false): array
 {
-    $file = $_FILES['captain_mark'] ?? null;
-    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        return ['error' => t('captain_mark_fail')];
-    }
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        return ['error' => t('captain_mark_fail')];
-    }
-    $size = (int) ($file['size'] ?? 0);
-    if ($size < 16 || $size > 2 * 1024 * 1024) {
-        return ['error' => t('captain_mark_too_big')];
-    }
-    $tmp = (string) ($file['tmp_name'] ?? '');
-    $info = @getimagesize($tmp);
-    $image = false;
-    if (is_array($info) && $info[2] === IMAGETYPE_JPEG && function_exists('imagecreatefromjpeg')) {
-        $image = imagecreatefromjpeg($tmp);
-    } elseif (is_array($info) && $info[2] === IMAGETYPE_PNG && function_exists('imagecreatefrompng')) {
-        $image = imagecreatefrompng($tmp);
-    } elseif (is_array($info) && defined('IMAGETYPE_WEBP') && $info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) {
-        $image = imagecreatefromwebp($tmp);
-    }
-    if ($image === false) {
-        return ['error' => t('jpg_png')];
-    }
-    $width = imagesx($image);
-    $height = imagesy($image);
-    if ($width < 8 || $height < 8 || $width > 2048 || $height > 2048) {
-        imagedestroy($image);
-        return ['error' => t('captain_mark_too_big')];
-    }
-    $dir = __DIR__ . '/uploads/templates';
-    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
-        imagedestroy($image);
-        return ['error' => t('captain_mark_fail')];
-    }
-    imagealphablending($image, true);
-    imagesavealpha($image, true);
     $target = graphic_captain_mark_path($slug, $substitute);
-    $stored = imagepng($image, $target);
-    imagedestroy($image);
-    if (!$stored) {
-        return ['error' => t('captain_mark_fail')];
-    }
+    $result = save_graphic_mark('captain_mark', $target, 'captain_mark');
+    return isset($result['error']) ? $result : ['ok' => true, 'url' => graphic_captain_mark_url($slug, $substitute)];
+}
 
-    return ['ok' => true, 'url' => graphic_captain_mark_url($slug, $substitute)];
+function save_graphic_mark(string $field, string $target, string $translation): array
+{
+    $file = $_FILES[$field] ?? [];
+    $error = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+    if (in_array($error, [UPLOAD_ERR_FORM_SIZE, UPLOAD_ERR_INI_SIZE], true)
+        || ($file['size'] ?? 0) > 2 * 1024 * 1024) {
+        return ['error' => t($translation . '_too_big')];
+    }
+    $source = (string) ($file['tmp_name'] ?? '');
+    if ($error !== UPLOAD_ERR_OK || !is_uploaded_file($source)) {
+        return ['error' => t($translation . '_fail')];
+    }
+    $info = @getimagesize($source);
+    if (!is_array($info) || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) {
+        return ['error' => t('photo_type')];
+    }
+    if (min($info[0], $info[1]) < 8 || max($info[0], $info[1]) > 2048) {
+        return ['error' => t($translation . '_too_big')];
+    }
+    $dir = dirname($target);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        return ['error' => t($translation . '_fail')];
+    }
+    $temp = tempnam($dir, '.mark-');
+    if ($temp === false) {
+        return ['error' => t($translation . '_fail')];
+    }
+    try {
+        $saved = false;
+        if ($info[2] === IMAGETYPE_PNG) {
+            $saved = move_uploaded_file($source, $temp);
+        } elseif (function_exists('imagecreatefromstring')) {
+            $image = @imagecreatefromstring((string) file_get_contents($source));
+            if ($image !== false) {
+                imagesavealpha($image, true);
+                $saved = imagepng($image, $temp);
+            }
+        } elseif (class_exists('Imagick')) {
+            $image = new Imagick($source);
+            $image->setIteratorIndex(0);
+            $image->setImageFormat('png');
+            $saved = $image->writeImage($temp);
+        }
+        if ($saved && chmod($temp, 0644) && rename($temp, $target)) {
+            return ['ok' => true];
+        }
+    } catch (Throwable $error) {
+    } finally {
+        if (is_file($temp)) {
+            unlink($temp);
+        }
+    }
+    return ['error' => t($translation . '_fail')];
 }
 
 function graphic_template_ratios(): array
@@ -1972,7 +1943,8 @@ function graphic_title_part_defaults(array $base, string $kind): array
 
 function graphic_clean_title_text(string $value): string
 {
-    $text = trim((string) preg_replace('/\s+/u', ' ', $value));
+    $lines = preg_split('/\R/u', $value) ?: [];
+    $text = trim(implode("\n", array_map(static fn (string $line): string => trim((string) preg_replace('/\s+/u', ' ', $line)), $lines)));
     if (function_exists('mb_substr')) {
         return mb_substr($text, 0, 40);
     }
@@ -2480,9 +2452,11 @@ function render_gallery_title(?array $user = null): void
         $user = is_array($current) ? $current : null;
     }
     if (photographer_is_live($user)) {
+        [$before, $after] = explode('{live}', t('gallery_live'), 2);
         echo '<h1 class="gallery-title is-live">';
         echo '<span class="live-title__dot" aria-hidden="true"></span>';
-        echo '<span class="live-title__text"><span class="live-title__live">' . h(t('live')) . '</span> ' . h(t('gallery')) . '</span>';
+        echo '<span class="live-title__text">' . h($before) . '<span class="live-title__live">'
+            . h(t('live')) . '</span>' . h($after) . '</span>';
         echo '</h1>';
         return;
     }
@@ -3011,7 +2985,7 @@ function save_graphic_template(string $slug, string $kind, array $previousStyle)
         $image = imagecreatefromwebp((string) $file['tmp_name']);
     }
     if ($image === false) {
-        return ['error' => t('jpg_png')];
+        return ['error' => t('photo_type')];
     }
 
     $fitted = graphic_fit_template($image);

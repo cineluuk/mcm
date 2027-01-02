@@ -49,7 +49,7 @@
                 var i18n = window.MCM_I18N || {};
                 window.mcmConfirmChoice(i18n.confirm_discard_graphic, i18n.cancel, i18n.discard, null, function () {
                     window.location.href = href;
-                });
+                }, { danger: true });
             }
             back.addEventListener('click', function (event) {
                 if (hasChanges()) {
